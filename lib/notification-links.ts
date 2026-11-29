@@ -22,6 +22,8 @@ export const NOTIFICATION_LABEL: Record<string, string> = {
   requisition_submitted: "New request",
   requisition_decided: "Request decided",
   requisition_paid: "Request paid",
+  survey_deleted: "Survey deleted",
+  survey_restored: "Survey restored",
 };
 
 export function notificationHref(
@@ -52,6 +54,8 @@ export function notificationHref(
       if (area === "/finance") return `/finance/requisitions?open=${id}`;
       if (area === "/director") return `/director/finance?open=${id}`;
       return null;
+    case "deleted_survey":
+      return ["/director", "/mis", "/pm"].includes(area) ? `${area}/surveys-deleted?open=${id}` : null;
     case "monthly":
       return area === "/director" ? "/director/reports" : `${area}/monthly`;
     default:

@@ -31,6 +31,7 @@ export const COLLECTIONS = {
   meetingRecords: "meeting_records",
   supportRecords: "support_records",
   visitRecords: "visit_records",
+  deletedSurveys: "deleted_surveys",
 } as const;
 
 /* ─────────────────────────────────────────────────────────────
@@ -104,6 +105,8 @@ export interface SyncState {
   lastAttemptAt?: Date;
   syncedAt?: Date;
   error?: string;
+  /** Set just before a push to Frappe starts; the result replaces it. A survey is not deleted mid-push. */
+  inFlightAt?: Date;
 }
 
 export interface SurveyDoc {
@@ -128,6 +131,11 @@ export interface SurveyDoc {
   images?: { key: string; url: string; kind?: string }[];
   sync: SyncState;
   submittedAt?: Date;
+  /** Last office edit of the survey after it was completed. Full history is in audit_log ("survey.edited"). */
+  lastEditedAt?: Date;
+  lastEditedBy?: { id: ObjectId; name: string; role: string };
+  /** How many times the completed survey has been edited. */
+  editCount?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -429,7 +437,9 @@ export type NotificationCategory =
   | "report_reminder"
   | "requisition_submitted"
   | "requisition_decided"
-  | "requisition_paid";
+  | "requisition_paid"
+  | "survey_deleted"
+  | "survey_restored";
 
 export interface NotificationDoc {
   _id?: ObjectId;
@@ -438,7 +448,7 @@ export interface NotificationDoc {
   title: string;
   body: string;
   /** What the notification is about — the client builds the link for the viewer's role. */
-  relatedType?: "case" | "camp" | "meeting" | "meeting_record" | "camp_record" | "support_record" | "visit_record" | "monthly" | "requisition";
+  relatedType?: "case" | "camp" | "meeting" | "meeting_record" | "camp_record" | "support_record" | "visit_record" | "monthly" | "requisition" | "deleted_survey";
   relatedId?: string;
   /** Unique per recipient: a retried job can never notify twice. */
   dedupeKey: string;
@@ -695,6 +705,49 @@ export interface VisitRecordDoc {
   updatedAt: Date;
 }
 
+/**
+ * The survey bin. Deleting a survey MOVES it here, together with everything
+ * that hangs off it — its cases, their follow-ups and closure requests, and
+ * the notifications about those cases — in ONE document, so the move into the
+ * bin is a single atomic write and every live count, list and export stays
+ * correct without knowing the bin exists. Restoring puts the documents back
+ * with their original _ids (same household ID, same case numbers, history
+ * intact). After a restore the entry stays as a record, without the payload.
+ */
+export interface DeletedSurveyDoc {
+  _id?: ObjectId;
+  /**
+   * deleting  — written, the live documents are still being removed (not shown, not restorable);
+   * deleted   — in the bin;  restoring — a restore has claimed it;  restored — back in the app.
+   */
+  status: "deleting" | "deleted" | "restoring" | "restored";
+  /** When a restore claimed the entry; a claim older than a few minutes is from a crashed attempt. */
+  restoringSince?: Date;
+  surveyId: ObjectId;
+  householdId: string;
+  settlementCode: string;
+  /** Head of household as surveyed — shown in the bin so staff know which family it is. */
+  headName?: string;
+  mobiliserId?: ObjectId;
+  mobiliserName?: string;
+  surveyStatus: SurveyStatus;
+  surveyCreatedAt: Date;
+  /** The household's record in the funder's Frappe. It is NOT removed there. */
+  frappeId?: string;
+  reason: string;
+  deletedAt: Date;
+  deletedBy: { id?: ObjectId; name: string; role: string };
+  counts: { cases: number; openCases: number; followups: number; closures: number; pendingClosures: number; notifications: number; supportLinked: number };
+  /** The moved documents. Removed once restored. */
+  survey?: SurveyDoc;
+  cases?: CaseDoc[];
+  followups?: CaseFollowupDoc[];
+  closures?: CaseClosureDoc[];
+  notifications?: NotificationDoc[];
+  restoredAt?: Date;
+  restoredBy?: { id?: ObjectId; name: string; role: string };
+}
+
 /* ─── Programme budget (funder format) ──────────────────────── */
 export type BudgetCategory =
   | "salary_program"
@@ -803,6 +856,8 @@ export const campsCol = () => col<CampDoc>(COLLECTIONS.camps);
 export const meetingsCol = () => col<MeetingDoc>(COLLECTIONS.meetings);
 export const supportRecordsCol = () =>
   col<SupportRecordDoc>(COLLECTIONS.supportRecords);
+export const deletedSurveysCol = () =>
+  col<DeletedSurveyDoc>(COLLECTIONS.deletedSurveys);
 export const visitRecordsCol = () =>
   col<VisitRecordDoc>(COLLECTIONS.visitRecords);
 export const meetingRecordsCol = () =>
@@ -993,6 +1048,11 @@ export async function ensureIndexes(): Promise<void> {
       { importKey: 1 },
       { unique: true, partialFilterExpression: { importKey: { $type: "string" } } }
     ),
+    db
+      .collection(COLLECTIONS.deletedSurveys)
+      .createIndex({ status: 1, deletedAt: -1 }),
+    db.collection(COLLECTIONS.deletedSurveys).createIndex({ surveyId: 1, status: 1 }),
+    db.collection(COLLECTIONS.deletedSurveys).createIndex({ settlementCode: 1, status: 1 }),
   ]);
 
   indexesEnsured = true;

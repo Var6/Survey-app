@@ -24,3 +24,28 @@ export const isDateStr = (v: unknown): v is string =>
 
 export const isTimeStr = (v: unknown): v is string =>
   typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+/**
+ * The last India calendar day (YYYY-MM-DD) a dashboard period covers, for
+ * "up to <date>" labels. A period that has not ended yet only covers up to
+ * today. A past period's end is read from its UTC date: period ends are
+ * stored as 23:59:59.999Z (or 18:29:59.999Z, India midnight) on the last
+ * day, and both of those fall on that day in UTC.
+ */
+export function periodLastDay(end: Date, now: Date = new Date()): string {
+  return end.getTime() >= now.getTime() ? istToday(now) : end.toISOString().slice(0, 10);
+}
+
+/** "29 Nov 2026, 3:05 pm" on the India clock, for "figures as of" lines. */
+export function istDateTimeLabel(at: string | Date): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+}

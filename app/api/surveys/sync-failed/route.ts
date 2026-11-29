@@ -1,4 +1,4 @@
-import { json, handleError, requireRoles } from "@/lib/api";
+import { json, handleError, requireRoles, HttpError } from "@/lib/api";
 import { surveysCol } from "@/lib/models";
 import { syncSurveyById } from "@/lib/frappe";
 import { frappeConfigured } from "@/lib/frappe";
@@ -31,10 +31,17 @@ export async function POST(req: Request) {
 
     let synced = 0;
     let failed = 0;
+    let skipped = 0;
     for (const s of docs) {
-      const state = await syncSurveyById(s._id!);
-      if (state.status === "synced") synced++;
-      else failed++;
+      // One survey moved to the bin (or erroring) mid-batch must not fail the rest.
+      try {
+        const state = await syncSurveyById(s._id!);
+        if (state.status === "synced") synced++;
+        else failed++;
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) skipped++;
+        else failed++;
+      }
     }
 
     const remaining = all
@@ -47,7 +54,7 @@ export async function POST(req: Request) {
         })
       : await surveys.countDocuments({ "sync.status": { $ne: "synced" } });
 
-    return json({ attempted: docs.length, synced, failed, batch: BATCH, remaining });
+    return json({ attempted: docs.length - skipped, synced, failed, skipped, batch: BATCH, remaining });
   } catch (e) {
     return handleError(e);
   }

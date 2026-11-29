@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { surveysCol } from "@/lib/models";
 import { SETTLEMENT_BY_CODE } from "@/lib/questionnaire/settlements";
+import { countCompleteSurveys, countIncompleteSurveys } from "@/lib/dashboard/definitions";
 
 export const metadata = { title: "Home · Mobiliser" };
 
+/** Same definitions as every dashboard: a household is surveyed when complete. */
 async function getMyStats(mobiliserId: import("mongodb").ObjectId) {
   try {
-    const surveys = await surveysCol();
-    const [total, unsynced] = await Promise.all([
-      surveys.countDocuments({ mobiliserId }),
-      surveys.countDocuments({ mobiliserId, "sync.status": { $ne: "synced" } }),
+    const [complete, incomplete, unsynced] = await Promise.all([
+      countCompleteSurveys({ mobiliserId }),
+      countIncompleteSurveys({ mobiliserId }),
+      // Only complete surveys go to Frappe, so only they can be awaiting sync.
+      countCompleteSurveys({ mobiliserId, flags: "sync=unsynced" }),
     ]);
-    return { total, unsynced };
+    return { complete, incomplete, unsynced };
   } catch {
     return null;
   }
@@ -62,16 +64,31 @@ export default async function CmHome() {
       {stats && (
         <div className="grid grid-cols-2 gap-3">
           <Link
-            href="/cm/surveys"
+            href="/cm/surveys?status=complete"
             className="rounded-xl border border-zinc-200 bg-white p-4 transition hover:border-teal-500 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-teal-600"
           >
             <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-50">
-              {stats.total}
+              {stats.complete}
             </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">My surveys</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              My households surveyed (complete)
+            </p>
           </Link>
+          {stats.incomplete > 0 && (
+            <Link
+              href="/cm/surveys"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-4 transition hover:border-amber-500 dark:border-amber-900/50 dark:bg-amber-950/30"
+            >
+              <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">
+                {stats.incomplete}
+              </p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Incomplete, not counted yet
+              </p>
+            </Link>
+          )}
           <Link
-            href="/cm/surveys?sync=unsynced"
+            href="/cm/surveys?status=complete&sync=unsynced"
             className="rounded-xl border border-zinc-200 bg-white p-4 transition hover:border-teal-500 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-teal-600"
           >
             <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-50">

@@ -83,8 +83,9 @@ export default function FrappeSyncClient() {
 
       <Card>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <Stat label="Households in app" value={s.counts.total} />
-          <Stat label="Sent to funder" value={s.counts.synced} tone="text-teal-700 dark:text-teal-400" />
+          {/* Complete surveys only: incomplete ones are never sent to Frappe. */}
+          <Stat label="Complete surveys" value={s.counts.total} />
+          <Stat label="Sent to Frappe" value={s.counts.synced} tone="text-teal-700 dark:text-teal-400" />
           <Stat label="Waiting" value={s.counts.pending} />
           <Stat label="Failed" value={s.counts.failed} tone={s.counts.failed ? "text-red-600" : undefined} />
           <Stat label="Member records sent" value={s.members.pushed} />

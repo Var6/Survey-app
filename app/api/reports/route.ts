@@ -8,6 +8,7 @@ import {
   type ReportPeriod,
 } from "@/lib/models";
 import { publicReport } from "@/lib/serialize";
+import { buildReportFilter } from "@/lib/reports/query";
 
 const PERIODS: ReportPeriod[] = ["daily", "weekly", "monthly"];
 
@@ -16,28 +17,9 @@ export async function GET(req: Request) {
     const user = await requireUser();
     const params = new URL(req.url).searchParams;
 
-    const filter: Record<string, unknown> = {};
-    if (user.role === "cm" || params.get("mine") === "1") {
-      filter.mobiliserId = user._id;
-    } else {
-      const mob = params.get("mobiliserId");
-      if (mob) {
-        try {
-          filter.mobiliserId = new ObjectId(mob);
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-    const period = params.get("period");
-    if (period && PERIODS.includes(period as ReportPeriod)) filter.period = period;
-    // Author-role filter: legacy reports (no authorRole) are all CM reports.
-    const role = params.get("role");
-    if (role === "cm") {
-      filter.$or = [{ authorRole: "cm" }, { authorRole: { $exists: false } }];
-    } else if (role === "pm") {
-      filter.authorRole = "programme_manager";
-    }
+    // Same rule the Excel export uses (lib/reports/query.ts). Only the
+    // Director, MIS and Programme Manager read other people's reports.
+    const filter = buildReportFilter(user, params);
 
     const reports = await reportsCol();
     const docs = await reports.find(filter).sort({ periodDate: -1 }).toArray();

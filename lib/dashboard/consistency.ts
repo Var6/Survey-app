@@ -1,6 +1,7 @@
-import { casesCol, surveysCol } from "@/lib/models";
+import { casesCol, surveysCol, usersCol } from "@/lib/models";
 import { computeDashboardMetrics } from "./metrics";
 import { computeDashboard } from "@/lib/weekly/dashboard";
+import { monthFromKey } from "@/lib/monthly/dashboard";
 import {
   completeSurveyFilter,
   countCasesFor,
@@ -32,9 +33,12 @@ export interface ConsistencyReport {
 
 export async function runConsistencyChecks(): Promise<ConsistencyReport> {
   const director = { _id: undefined, role: "director" } as never;
-  const [m, w, surveys, cases, labels] = await Promise.all([
+  // The last finished month, as a monthly report would show it.
+  const { monthStart, monthEnd } = monthFromKey();
+  const [m, w, past, surveys, cases, labels] = await Promise.all([
     computeDashboardMetrics(director),
     computeDashboard(new Date("2000-01-01"), new Date()),
+    computeDashboard(monthStart, monthEnd),
     surveysCol(),
     casesCol(),
     settlementLabels(),
@@ -56,6 +60,37 @@ export async function runConsistencyChecks(): Promise<ConsistencyReport> {
     "Households surveyed",
     ["Dashboard", m.householdsSurveyed.count],
     ["Sum over communities (weekly bars)", w.settlementSplit.reduce((s, x) => s + x.cumulative, 0)]
+  );
+
+  // Per-surveyor counts add up to the programme: every complete survey belongs
+  // to exactly one existing account. Office staff can enter surveys too, so all
+  // roles count; a survey whose account no longer exists shows up as a gap.
+  const userIds = new Set(
+    (await (await usersCol()).find({}, { projection: { _id: 1 } }).toArray()).map((u) => String(u._id))
+  );
+  const perSurveyor = await surveys
+    .aggregate([{ $match: completeSurveyFilter() }, { $group: { _id: "$mobiliserId", n: { $sum: 1 } } }])
+    .toArray();
+  check(
+    "Households surveyed",
+    ["Dashboard", m.householdsSurveyed.count],
+    ["Sum of each surveyor's own count", perSurveyor.filter((x) => userIds.has(String(x._id))).reduce((s, x) => s + (x.n as number), 0)]
+  );
+
+  // A past month's report counts up to that month's end, not up to today.
+  const monthName = monthStart.toISOString().slice(0, 7);
+  check(
+    `Households surveyed up to the end of ${monthName}`,
+    ["Monthly dashboard (cumulative)", past.householdsCumulative],
+    ["Complete surveys created by then (database)", await surveys.countDocuments({ status: "complete", createdAt: { $lte: monthEnd } })]
+  );
+  check(
+    `Households surveyed in ${monthName}`,
+    ["Monthly dashboard (this month)", past.householdsWeek],
+    [
+      "Complete surveys created that month (database)",
+      await surveys.countDocuments({ status: "complete", createdAt: { $gte: monthStart, $lte: monthEnd } }),
+    ]
   );
 
   const openAll = await countCasesFor(director, "status=open");

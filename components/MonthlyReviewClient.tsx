@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { apiFetch, formatDate } from "@/lib/client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiFetch } from "@/lib/client";
 import { labelText, type Field } from "@/lib/questionnaire";
 import { variantForAuthorRole } from "@/lib/monthly/variants";
+import { isFileableMonth, monthKey, monthLabel } from "@/lib/monthly/month";
+import { istParts } from "@/lib/time";
 import type { Role } from "@/lib/models";
 import type { SettlementStatus } from "@/lib/models";
 import { Card, Empty, inputClass, labelClass, btnPrimary, btnGhost } from "@/components/ui";
@@ -14,6 +16,7 @@ import CaseStatsTable from "@/components/CaseStatsTable";
 interface Report {
   id: string;
   reportId: string;
+  programmeManagerId: string;
   pmName: string | null;
   monthStart: string;
   monthEnd: string;
@@ -44,15 +47,53 @@ const STATUS_CLS: Record<string, string> = {
   draft: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
 };
 
+/** Server-side status values (lib/monthly/query.ts). "filed" = everything past draft. */
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: "submitted", label: "Submitted (to review)" },
+  { value: "approved", label: "Approved" },
+  { value: "returned", label: "Returned" },
+  { value: "filed", label: "All filed" },
+  { value: "draft", label: "Draft (not yet submitted)" },
+];
+
+/** The month a report covers, read in UTC so an IST browser never shows the next month. */
+const reportMonth = (monthStart: string) => monthLabel(monthKey(new Date(monthStart)));
+
+/** The last two years of months, newest first — the filter can look at any month, filed or not. */
+function filterMonths(n = 24): string[] {
+  // India calendar on both the server render and the browser, so the two
+  // lists match around midnight at a month change.
+  const { year, month } = istParts();
+  const d = new Date(Date.UTC(year, month - 1, 1));
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    out.push(monthKey(d));
+    d.setUTCMonth(d.getUTCMonth() - 1);
+  }
+  return out;
+}
+
+/** Add a filter query to a link that may already carry one (e.g. "?scope=review"). */
+function withQuery(href: string, qs: string): string {
+  const [path, existing = ""] = href.split("?");
+  const p = new URLSearchParams(existing);
+  new URLSearchParams(qs).forEach((v, k) => p.set(k, v));
+  const out = p.toString();
+  return out ? `${path}?${out}` : path;
+}
+
 export default function MonthlyReviewClient({
   scope,
   readOnly = false,
   printBase = "/director",
   authorRole,
   bulkPdfHref,
+  canDelete = false,
 }: {
   /** Show only the reports written by this role. */
   authorRole?: string;
+  /** Show Delete on each report. The delete route is Director-only. */
+  canDelete?: boolean;
   /**
    * Where the "Download PDF" for the whole filtered list goes. Rendered here —
    * and only while the list is showing — so a page never carries two PDF
@@ -69,29 +110,63 @@ export default function MonthlyReviewClient({
 } = {}) {
   const [rows, setRows] = useState<Report[]>([]);
   const [status, setStatus] = useState("submitted");
+  const [cm, setCm] = useState("");
+  const [month, setMonth] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [late, setLate] = useState(false);
+  // Review scope lists CM and MIS reports together; this narrows to one.
+  const [writer, setWriter] = useState("");
+  const [cms, setCms] = useState<{ id: string; name: string; code: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [sel, setSel] = useState<Report | null>(null);
   const [comments, setComments] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
+  // Lists that hold Community Mobiliser reports get the "CM name" filter.
+  const hasCmReports = authorRole === "cm" || (scope === "review" && writer !== "mis");
+  useEffect(() => {
+    if (!hasCmReports || cms.length) return;
+    apiFetch<{ cms: { id: string; name: string; code: string | null }[] }>("/api/cms")
+      .then((r) => setCms(r.cms))
+      .catch(() => {});
+  }, [hasCmReports, cms.length]);
+  const months = useMemo(() => filterMonths(), []);
+
+  // Every filter goes to the server, and the PDF and Excel links carry this
+  // exact string — so the list, the PDF and the Excel are the same reports.
+  const filterQuery = useCallback(() => {
+    const p = new URLSearchParams();
+    if (scope) p.set("scope", scope);
+    const role = authorRole || writer;
+    if (role) p.set("authorRole", role);
+    if (status) p.set("status", status);
+    if (cm && hasCmReports) p.set("cm", cm);
+    if (month) p.set("month", month);
+    else {
+      if (from) p.set("from", from);
+      if (to) p.set("to", to);
+    }
+    if (late) p.set("late", "1");
+    return p.toString();
+  }, [scope, authorRole, writer, status, cm, hasCmReports, month, from, to, late]);
+
+  // A slower, older answer must never replace the list for the filters now shown.
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const n = ++seq.current;
     setLoading(true);
     try {
-      const p = new URLSearchParams();
-      if (status) p.set("status", status);
-      if (scope) p.set("scope", scope);
-      if (authorRole) p.set("authorRole", authorRole);
-      const qs = p.toString();
-      const { reports } = await apiFetch<{ reports: Report[] }>(
-        `/api/monthly${qs ? `?${qs}` : ""}`
-      );
+      const { reports } = await apiFetch<{ reports: Report[] }>(`/api/monthly?${filterQuery()}`);
+      if (n !== seq.current) return;
       setRows(reports);
+      setErr(null);
     } catch (e) {
-      setErr((e as Error).message);
+      if (n === seq.current) setErr((e as Error).message);
     } finally {
-      setLoading(false);
+      if (n === seq.current) setLoading(false);
     }
-  }, [status, scope, authorRole]);
+  }, [filterQuery]);
   useEffect(() => {
     load();
   }, [load]);
@@ -139,7 +214,7 @@ export default function MonthlyReviewClient({
           <div>
             <p className="font-bold text-zinc-900 dark:text-zinc-50">{sel.reportId}</p>
             <p className="text-xs text-zinc-500">
-              {sel.pmName} · {formatDate(sel.monthStart)} – {formatDate(sel.monthEnd)}
+              {sel.pmName} · {reportMonth(sel.monthStart)}
             </p>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[sel.status]}`}>
@@ -148,7 +223,7 @@ export default function MonthlyReviewClient({
         </div>
 
         {/* @ts-expect-error loose dashboard shape */}
-        <WeeklyDashboard dashboard={sel.dashboard} periodLabel="month" />
+        <WeeklyDashboard dashboard={sel.dashboard} periodLabel="month" scope={sel.authorRole === "cm" ? "cm" : "programme"} ownerName={sel.pmName || "This mobiliser"} />
         {caseStats && <CaseStatsTable rows={caseStats} />}
 
         {selVariant.hasSettlementControl && (
@@ -227,33 +302,173 @@ export default function MonthlyReviewClient({
     );
   }
 
+  const cmName = cms.find((c) => c.id === cm)?.name;
+  const periodText = month
+    ? monthLabel(month)
+    : from || to
+    ? `${from ? monthLabel(from) : "…"} – ${to ? monthLabel(to) : "…"}`
+    : "All months";
+  const statusText = STATUS_OPTIONS.find((o) => o.value === status)?.label ?? "All";
+  const summary = [
+    `${rows.length} report${rows.length === 1 ? "" : "s"}`,
+    writer === "cm" ? "CM reports" : writer === "mis" ? "MIS reports" : null,
+    hasCmReports && cm ? cmName ?? "One CM" : null,
+    periodText,
+    statusText,
+    late ? "Late only" : null,
+  ].filter(Boolean).join(" · ");
+  // Who has nothing on file for the chosen month (only meaningful when the
+  // list holds every filed report for that month).
+  const notFiled =
+    hasCmReports && month && !cm && !late && status === "filed" && !loading
+      ? cms.filter((c) => !rows.some((r) => r.programmeManagerId === c.id))
+      : [];
+  const hasFilters = !!(cm || month || from || to || late || writer || status !== "submitted");
+  const clear = () => {
+    setStatus("submitted");
+    setCm("");
+    setMonth("");
+    setFrom("");
+    setTo("");
+    setLate(false);
+    setWriter("");
+  };
+  const qs = filterQuery();
+
   return (
     <div className="mx-auto max-w-3xl space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {scope === "review" && !authorRole && (
+          <div>
+            <label className={labelClass}>Written by</label>
+            <select className={inputClass} value={writer} onChange={(e) => setWriter(e.target.value)}>
+              <option value="">CM and MIS</option>
+              <option value="cm">Community Mobilisers</option>
+              <option value="mis">MIS Supervisor</option>
+            </select>
+          </div>
+        )}
+        {hasCmReports && (
+          <div>
+            <label className={labelClass}>CM name</label>
+            <select className={inputClass} value={cm} onChange={(e) => setCm(e.target.value)}>
+              <option value="">All CMs</option>
+              {cms.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.code ? ` (${c.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div>
+          <label className={labelClass}>Status</label>
+          <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass}>Month of work</label>
+          <select
+            className={inputClass}
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+              setFrom("");
+              setTo("");
+            }}
+          >
+            <option value="">Any month</option>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass}>From month</label>
+          <select
+            className={inputClass}
+            value={from}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setMonth("");
+            }}
+          >
+            <option value="">—</option>
+            {months.filter((m) => !to || m <= to).map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass}>To month</label>
+          <select
+            className={inputClass}
+            value={to}
+            onChange={(e) => {
+              setTo(e.target.value);
+              setMonth("");
+            }}
+          >
+            <option value="">—</option>
+            {months.filter((m) => !from || m >= from).map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="flex items-end gap-2 pb-2 text-sm text-zinc-600 dark:text-zinc-300">
+          <input type="checkbox" checked={late} onChange={(e) => setLate(e.target.checked)} />
+          Late only
+        </label>
+        {hasFilters && (
+          <div className="flex items-end">
+            <button onClick={clear} className={`${btnGhost} w-full`}>
+              Clear filters
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          className={`${inputClass} flex-1`}
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="submitted">Submitted (to review)</option>
-          <option value="approved">Approved</option>
-          <option value="returned">Returned</option>
-          <option value="">All</option>
-        </select>
+        <p className="flex-1 text-sm text-zinc-600 dark:text-zinc-300">{loading ? "Loading…" : summary}</p>
         {bulkPdfHref && (
           <a
-            href={bulkPdfHref}
+            href={withQuery(bulkPdfHref, qs)}
             className="rounded-lg border border-teal-600 bg-teal-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-teal-700"
           >
             ⬇ Download PDF
           </a>
         )}
+        <a
+          href={`/api/monthly/export?${qs}`}
+          className="rounded-lg border border-teal-600 px-3 py-2 text-sm font-semibold text-teal-700 transition hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/30"
+        >
+          ⬇ Download Excel
+        </a>
       </div>
+
+      {/* A month still running (or not yet due) is not "missing". */}
+      {notFiled.length > 0 && isFileableMonth(month) && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+          Nothing filed for {monthLabel(month)}: {notFiled.map((c) => c.name).join(", ")}
+        </p>
+      )}
       {err && <p className="text-sm text-red-600">{err}</p>}
       {loading ? (
         <p className="text-sm text-zinc-500">Loading…</p>
       ) : rows.length === 0 ? (
-        <Empty>No monthly reports here.</Empty>
+        <Empty>{hasFilters ? "No monthly reports match these filters." : "No monthly reports here."}</Empty>
       ) : (
         <div className="space-y-2">
           {rows.map((r) => (
@@ -273,27 +488,29 @@ export default function MonthlyReviewClient({
                       )}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {r.pmName} · {formatDate(r.monthStart)} – {formatDate(r.monthEnd)}
+                      {r.pmName} · {reportMonth(r.monthStart)}
                     </p>
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[r.status]}`}>
                     {r.status}
                   </span>
                 </button>
-                <button
-                  className="rounded px-1.5 py-0.5 text-xs font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-                  onClick={async () => {
-                    if (!window.confirm(`Delete monthly report ${r.reportId} permanently?`)) return;
-                    try {
-                      await apiFetch(`/api/monthly/${r.id}`, { method: "DELETE" });
-                      await load();
-                    } catch (e) {
-                      setErr((e as Error).message);
-                    }
-                  }}
-                >
-                  Delete
-                </button>
+                {canDelete && (
+                  <button
+                    className="rounded px-1.5 py-0.5 text-xs font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    onClick={async () => {
+                      if (!window.confirm(`Delete monthly report ${r.reportId} permanently?`)) return;
+                      try {
+                        await apiFetch(`/api/monthly/${r.id}`, { method: "DELETE" });
+                        await load();
+                      } catch (e) {
+                        setErr((e as Error).message);
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             </Card>
           ))}

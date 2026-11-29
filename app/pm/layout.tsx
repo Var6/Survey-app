@@ -13,6 +13,7 @@ const NAV: ShellNavGroup[] = [
     label: "Surveys",
     items: [
       { href: "/pm/surveys", label: "Surveys", icon: "survey" },
+      { href: "/pm/surveys-deleted", label: "Deleted surveys", icon: "survey" },
       { href: "/pm/communities", label: "Communities", icon: "grid" },
       { href: "/pm/frappe", label: "Funder sync", icon: "report" },
       { href: "/pm/survey/new", label: "New survey", icon: "grid" },

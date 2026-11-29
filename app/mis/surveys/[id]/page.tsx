@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { PageTitle } from "@/components/ui";
+import { PageTitle, btnGhost } from "@/components/ui";
 import SurveyDetailView from "@/components/SurveyDetailView";
 import PrintButton from "@/components/PrintButton";
+import DeleteSurveyButton from "@/components/DeleteSurveyButton";
 import { loadSurveyDetail } from "@/lib/surveys";
 
 export const metadata = { title: "Survey detail · MIS" };
@@ -26,7 +28,24 @@ export default async function MisSurveyDetailPage({
           title={survey.householdId}
           subtitle="Survey detail"
           back={{ href: "/mis/surveys", label: "Surveys" }}
-          action={<PrintButton />}
+          action={
+            <div className="flex items-center gap-2">
+              <Link
+                href={`/mis/survey/new?${survey.status === "complete" ? "edit" : "resume"}=${survey.id}`}
+                className={btnGhost}
+              >
+                {survey.status === "complete" ? "Edit" : "Resume"}
+              </Link>
+              <DeleteSurveyButton
+                surveyId={survey.id}
+                householdId={survey.householdId}
+                headName={typeof survey.data.head_name === "string" ? survey.data.head_name : null}
+                frappeId={survey.sync.frappeId ?? null}
+                listHref="/mis/surveys"
+              />
+              <PrintButton />
+            </div>
+          }
         />
       </div>
       <SurveyDetailView survey={survey} />

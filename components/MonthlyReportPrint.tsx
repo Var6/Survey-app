@@ -2,6 +2,7 @@ import { labelText, type Field } from "@/lib/questionnaire";
 import { variantForAuthorRole } from "@/lib/monthly/variants";
 import { SETTLEMENT_BY_CODE } from "@/lib/questionnaire/settlements";
 import type { MonthlyReportDoc } from "@/lib/models";
+import { monthKey, monthLabel } from "@/lib/monthly/month";
 
 /**
  * Read-only, print-ready rendering of one monthly report — the hard-copy
@@ -50,6 +51,9 @@ export default function MonthlyReportPrint({
   const data = report.data || {};
   const cert = report.certification || {};
   const answered = (f: Field) => display(f, data[f.name]);
+  // The month whose WORK this covers — it is filed in the month after, so say
+  // it by name rather than leave readers to work it out from the dates.
+  const month = monthKey(new Date(report.monthStart));
 
   return (
     <article className="report mx-auto max-w-3xl bg-white p-6 text-zinc-900 print:max-w-none print:p-0">
@@ -73,7 +77,13 @@ export default function MonthlyReportPrint({
           <div>
             <dt className="text-[10px] uppercase tracking-wide text-zinc-500">Month</dt>
             <dd className="font-semibold">
-              {d10(report.monthStart)} – {d10(report.monthEnd)}
+              {monthLabel(month)}
+              {report.authorRole === "cm" && (
+                <span className="block font-normal">{monthLabel(month, "hi")}</span>
+              )}
+              <span className="block text-[11px] font-normal text-zinc-500">
+                {d10(report.monthStart)} – {d10(report.monthEnd)}
+              </span>
             </dd>
           </div>
           <div>
@@ -82,7 +92,8 @@ export default function MonthlyReportPrint({
           </div>
         </div>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Submitted {d10(report.submittedAt)}
+          Report for {monthLabel(month)} ·{" "}
+          {report.submittedAt ? `submitted ${d10(report.submittedAt)}` : "not submitted yet"}
           {report.reviewedAt ? ` · Reviewed ${d10(report.reviewedAt)}` : ""}
         </p>
       </header>

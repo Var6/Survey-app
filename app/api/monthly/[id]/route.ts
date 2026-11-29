@@ -112,7 +112,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
     if (body.refresh) {
       const { monthStart, monthEnd } = monthOf(doc.monthStart);
-      set.dashboard = await computeMonthlyDashboard(monthStart, monthEnd);
+      // A mobiliser's report counts only their own work (see POST /api/monthly).
+      set.dashboard = await computeMonthlyDashboard(
+        monthStart,
+        monthEnd,
+        doc.authorRole === "cm" ? { mobiliserId: doc.programmeManagerId } : undefined
+      );
     }
 
     await col.updateOne({ _id }, { $set: set });

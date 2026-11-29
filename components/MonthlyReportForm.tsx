@@ -9,7 +9,13 @@ import {
   MONTHLY_VARIANTS,
   type MonthlyVariantKey,
 } from "@/lib/monthly/variants";
-import { defaultReportMonth, monthLabel, recentMonths } from "@/lib/monthly/month";
+import {
+  defaultReportMonth,
+  monthKey,
+  monthLabel,
+  monthRangeLabel,
+  recentMonths,
+} from "@/lib/monthly/month";
 import { MONTHLY_DEADLINE_DAY, daysUntilDeadline, deadlineLabel } from "@/lib/monthly/deadline";
 import type { SettlementStatus } from "@/lib/models";
 import { Card, inputClass, labelClass, btnPrimary, btnGhost } from "@/components/ui";
@@ -92,7 +98,13 @@ export default function MonthlyReportForm({
         setCert(report.certification || {});
         setErr(null);
       })
-      .catch((e) => alive && setErr(e.message))
+      .catch((e) => {
+        if (!alive) return;
+        // Drop the previous month's report so it is never shown (or submitted)
+        // under the month that was just refused.
+        setReport(null);
+        setErr(e.message);
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -128,6 +140,15 @@ export default function MonthlyReportForm({
 
   async function submit() {
     if (!report) return;
+    // Say the month out loud once more — the label people check is "which
+    // month's WORK", which is not the month they are filing in.
+    const m = monthKey(new Date(report.monthStart));
+    const sure = window.confirm(
+      hi
+        ? `आप ${monthLabel(m, "hi")} के काम की रिपोर्ट जमा कर रहे हैं — सही है?`
+        : `You are submitting the report for the work of ${monthLabel(m)} — is that right?`
+    );
+    if (!sure) return;
     setIssues([]);
     setErr(null);
     const ok = await save();
@@ -264,6 +285,30 @@ export default function MonthlyReportForm({
     );
   }
 
+  // Kept on the error screen too, so a refused month is not a dead end.
+  const picker = (
+    <div className="flex items-center gap-2">
+      <label htmlFor="report-month" className="text-xs text-zinc-500">
+        {hi ? "किस महीने के काम की रिपोर्ट?" : "Which month's work?"}
+      </label>
+      <select
+        id="report-month"
+        className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        value={month}
+        onChange={(e) => setMonth(e.target.value)}
+      >
+        {[...new Set([month, ...recentMonths(6)])]
+          .sort()
+          .reverse()
+          .map((m) => (
+            <option key={m} value={m}>
+              {monthLabel(m, hi ? "hi" : "en")}
+            </option>
+          ))}
+      </select>
+    </div>
+  );
+
   if (loading)
     return (
       <>
@@ -275,39 +320,40 @@ export default function MonthlyReportForm({
     return (
       <>
         {backLink}
-        <p className="text-sm text-red-600">
-          {err || (hi ? "रिपोर्ट नहीं खुल सकी।" : "Could not open the report.")}
-        </p>
+        <div className="space-y-3">
+          <p className="text-sm text-red-600">
+            {err || (hi ? "रिपोर्ट नहीं खुल सकी।" : "Could not open the report.")}
+          </p>
+          {picker}
+        </div>
       </>
     );
+
+  // The month this report covers, read from the stored monthStart with UTC
+  // getters — formatDate(monthEnd) shows the 1st of the next month in India.
+  const reportMonth = monthKey(new Date(report.monthStart));
 
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="font-bold text-zinc-900 dark:text-zinc-50">
-          {hi ? "रिपोर्ट महीना" : "Reporting month"}: {monthLabel(month)}
+          {hi
+            ? `यह रिपोर्ट: ${monthLabel(reportMonth, "hi")} के काम की (${monthRangeLabel(report.monthStart, "hi")}) · अंतिम तारीख ${deadlineLabel(reportMonth, "hi")}`
+            : `This report: work done in ${monthLabel(reportMonth)} (${monthRangeLabel(report.monthStart)}) · due by ${deadlineLabel(reportMonth)}`}
         </p>
+        {hi && (
+          <p className="text-xs text-zinc-500">
+            Report for the work of {monthLabel(reportMonth)} ({monthRangeLabel(report.monthStart)}) · due by{" "}
+            {deadlineLabel(reportMonth)}
+          </p>
+        )}
         <p className="text-xs text-zinc-500">
-          {report.reportId} · {formatDate(report.monthStart)} – {formatDate(report.monthEnd)}
+          {report.reportId}
           {report.submittedAt ? ` · ${hi ? "जमा" : "submitted"} ${formatDate(report.submittedAt)}` : ""}
         </p>
       </div>
       <div className="flex items-center gap-2">
-        <label className="text-xs text-zinc-500">{hi ? "महीना" : "Month"}</label>
-        <select
-          className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-        >
-          {[...new Set([month, ...recentMonths(6)])]
-            .sort()
-            .reverse()
-            .map((m) => (
-              <option key={m} value={m}>
-                {monthLabel(m)}
-              </option>
-            ))}
-        </select>
+        {picker}
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[report.status]}`}>
           {report.status}
         </span>
@@ -327,8 +373,8 @@ export default function MonthlyReportForm({
         <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-sm text-teal-900 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-200">
           <p className="font-semibold">
             {hi
-              ? "इस महीने की रिपोर्ट पहले ही जमा हो चुकी है।"
-              : "This month's report is already submitted."}
+              ? `${monthLabel(reportMonth, "hi")} के काम की रिपोर्ट पहले ही जमा हो चुकी है।`
+              : `The report for ${monthLabel(reportMonth)} is already submitted.`}
           </p>
           <p className="mt-1">
             <Link
@@ -366,8 +412,12 @@ export default function MonthlyReportForm({
         <h2 className="mb-2 text-sm font-bold text-zinc-900 dark:text-zinc-50">
           {hi ? "मासिक कार्य सारांश (ऐप से अपने-आप)" : "Monthly summary dashboard (auto)"}
         </h2>
-        {/* @ts-expect-error dashboard is a loose shape */}
-        <WeeklyDashboard dashboard={report.dashboard} periodLabel="month" />
+        <WeeklyDashboard
+          // @ts-expect-error dashboard is a loose shape
+          dashboard={report.dashboard}
+          periodLabel="month"
+          scope={variantKey === "cm" ? "cm" : "programme"}
+        />
       </div>
 
       {caseStats && (

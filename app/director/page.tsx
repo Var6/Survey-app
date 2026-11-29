@@ -1,23 +1,19 @@
-import { countActiveMobilisers } from "@/lib/dashboard/definitions";
+import { countActiveMobilisers, countCompleteSurveys } from "@/lib/dashboard/definitions";
 import ProgrammeDashboard from "@/components/ProgrammeDashboard";
 import { buildRequestFilter } from "@/lib/finance/requests";
 import { PageHeaderBroadcast } from "@/components/PageHeader";
 import { StatTile } from "@/components/charts";
-import {
-  surveysCol,
-  projectsCol,
-  requisitionsCol,
-} from "@/lib/models";
+import { projectsCol, requisitionsCol } from "@/lib/models";
 
 export const metadata = { title: "Overview · Director" };
 
 async function getOps() {
   try {
-    const surveys = await surveysCol();
     const projects = await projectsCol();
     const reqs = await requisitionsCol();
     const [unsynced, cms, projectCount, pendingReq] = await Promise.all([
-      surveys.countDocuments({ "sync.status": { $ne: "synced" } }),
+      // Complete surveys not yet in Frappe; partial ones are never sent.
+      countCompleteSurveys("sync=unsynced"),
       countActiveMobilisers(),
       projects.countDocuments({}),
       reqs.countDocuments(await buildRequestFilter({ role: "director" }, { status: "pending" })),
@@ -53,7 +49,7 @@ export default async function DirectorHome() {
             <StatTile label="Active mobilisers" value={ops.cms} href="/director/users" />
             <StatTile label="Projects" value={ops.projectCount} href="/director/projects" />
             <StatTile
-              label="Pending Frappe sync"
+              label="Complete surveys not yet in Frappe (waiting + failed)"
               value={ops.unsynced}
               tone={ops.unsynced > 0 ? "warn" : "good"}
               href="/director/sync"

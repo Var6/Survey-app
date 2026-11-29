@@ -8,6 +8,7 @@ const NAV: ShellNavGroup[] = [
     items: [
       { href: "/mis", label: "Dashboard", icon: "home" },
       { href: "/mis/surveys", label: "Surveys", icon: "survey" },
+      { href: "/mis/surveys-deleted", label: "Deleted surveys", icon: "survey" },
       { href: "/mis/survey/new", label: "New survey", icon: "grid" },
       { href: "/mis/reports", label: "All reports", icon: "report" },
       { href: "/mis/monthly", label: "My monthly reports", icon: "calendar" },

@@ -15,7 +15,8 @@ import {
 /**
  * The three monthly report variants share one collection, one form and one
  * review workflow — they differ only in questions, id prefix, who reviews
- * them, and what must be filled before submitting.
+ * them, and what must be filled before submitting. All share one deadline,
+ * MONTHLY_DEADLINE_DAY in ./deadline.ts.
  */
 export type MonthlyVariantKey = "pm" | "cm" | "mis";
 
@@ -30,8 +31,6 @@ export interface MonthlyVariant {
   title: string;
   /** Shown under the page title. */
   subtitle: string;
-  /** Day of the following month the report is due. */
-  dueDay: number;
   sections: Section[];
   certification: { key: string; label: string }[];
   required: { field: string; message: string }[];
@@ -65,7 +64,6 @@ export const MONTHLY_VARIANTS: Record<MonthlyVariantKey, MonthlyVariant> = {
     prefix: "PMM",
     title: "Monthly report",
     subtitle: "Auto monthly dashboard, then your accountability sections",
-    dueDay: 5,
     sections: MONTHLY_SECTIONS,
     certification: MONTHLY_CERTIFICATION,
     required: PM_REQUIRED,
@@ -79,7 +77,6 @@ export const MONTHLY_VARIANTS: Record<MonthlyVariantKey, MonthlyVariant> = {
     prefix: "CMM",
     title: "मासिक रिपोर्ट / Monthly report",
     subtitle: "ऊपर की संख्याएँ ऐप से अपने-आप भरी हैं — नीचे केवल विवरण लिखें।",
-    dueDay: 3,
     sections: CM_MONTHLY_SECTIONS,
     certification: CM_MONTHLY_CERTIFICATION,
     required: CM_MONTHLY_REQUIRED,
@@ -93,7 +90,6 @@ export const MONTHLY_VARIANTS: Record<MonthlyVariantKey, MonthlyVariant> = {
     prefix: "MISM",
     title: "Monthly report",
     subtitle: "Supervisor cum MIS Assistant — data, quality and evidence",
-    dueDay: 5,
     sections: MIS_MONTHLY_SECTIONS,
     certification: MIS_MONTHLY_CERTIFICATION,
     required: MIS_MONTHLY_REQUIRED,

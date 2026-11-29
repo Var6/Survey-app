@@ -1,6 +1,7 @@
+import type { ObjectId } from "mongodb";
 import { casesCol, surveysCol, usersCol } from "@/lib/models";
 import { buildSurveyFilter } from "@/lib/surveys";
-import { buildCaseFilter, parseCaseQuery } from "@/lib/cases/query";
+import { buildCaseFilter, cmScopeClause, parseCaseQuery } from "@/lib/cases/query";
 import type { UserDoc } from "@/lib/models";
 
 /**
@@ -14,6 +15,14 @@ import type { UserDoc } from "@/lib/models";
  *  - "Urgent / high priority" is priority urgent OR high, everywhere.
  *  - People counts (children, youth, women, elderly, disability) come from the
  *    household member list, the same list the cases and the Frappe push use.
+ *  - Survey dates are the survey's createdAt (the date the list filters on).
+ *
+ * Labels for the household count, so each screen says which one it shows:
+ *  - "Households surveyed (complete)"   — all complete surveys, no date limit
+ *  - "Households surveyed in <period>"  — complete, created inside the period
+ *  - "Households surveyed up to <date>" — complete, created on or before <date>
+ *    (a report for a past month counts up to that month's end, not to today)
+ * Prefix "Your" / "My" when the figure is one mobiliser's own.
  */
 
 export const TARGET_HOUSEHOLDS = 1600;
@@ -31,15 +40,45 @@ export function completeSurveyFilter(flags = ""): Record<string, unknown> {
   return buildSurveyFilter(asDirector, p);
 }
 
-export async function countCompleteSurveys(flags = ""): Promise<number> {
+export interface SurveyCountOpts {
+  /** Only this mobiliser's surveys. */
+  mobiliserId?: ObjectId;
+  /** Created on or after this instant. */
+  from?: Date;
+  /** Created on or before this instant. */
+  to?: Date;
+  /** Extra list flags ("pwd=1"), ANDed. */
+  flags?: string;
+}
+
+/** Complete-survey filter narrowed to one mobiliser and / or a createdAt window. */
+export function completeSurveyMatch(opts: SurveyCountOpts = {}): Record<string, unknown> {
+  const filter = completeSurveyFilter(opts.flags || "");
+  if (opts.mobiliserId) filter.mobiliserId = opts.mobiliserId;
+  const range: Record<string, Date> = {};
+  if (opts.from) range.$gte = opts.from;
+  if (opts.to) range.$lte = opts.to;
+  if (Object.keys(range).length) filter.createdAt = range;
+  return filter;
+}
+
+/**
+ * THE household count: complete surveys, optionally for one mobiliser and a
+ * createdAt window. A plain string is the older call form (list flags only).
+ */
+export async function countCompleteSurveys(opts: SurveyCountOpts | string = {}): Promise<number> {
   const surveys = await surveysCol();
-  return surveys.countDocuments(completeSurveyFilter(flags));
+  const o = typeof opts === "string" ? { flags: opts } : opts;
+  return surveys.countDocuments(completeSurveyMatch(o));
 }
 
 /** Surveys that exist but are not complete yet (partial / refused midway). */
-export async function countIncompleteSurveys(): Promise<number> {
+export async function countIncompleteSurveys(opts: { mobiliserId?: ObjectId } = {}): Promise<number> {
   const surveys = await surveysCol();
-  return surveys.countDocuments({ status: { $ne: "complete" } });
+  return surveys.countDocuments({
+    status: { $ne: "complete" },
+    ...(opts.mobiliserId ? { mobiliserId: opts.mobiliserId } : {}),
+  });
 }
 
 /** Active mobilisers (CMs) — the denominator for "mobilisers active". */
@@ -118,11 +157,14 @@ export async function countCasesFor(user: CaseActor, query: string, module?: str
   return cases.countDocuments(await buildCaseFilter(user, parseCaseQuery(params)));
 }
 
-/** Distinct households with at least one open case. */
-export async function countFollowupHouseholds(): Promise<number> {
+/** Distinct households with at least one open case (one CM's own cases when given). */
+export async function countFollowupHouseholds(opts: { mobiliserId?: ObjectId } = {}): Promise<number> {
   const cases = await casesCol();
+  const match = opts.mobiliserId
+    ? { $and: [{ closed: false }, cmScopeClause(opts.mobiliserId)] }
+    : { closed: false };
   const r = await cases
-    .aggregate([{ $match: { closed: false } }, { $group: { _id: "$householdId" } }, { $count: "n" }])
+    .aggregate([{ $match: match }, { $group: { _id: "$householdId" } }, { $count: "n" }])
     .toArray();
   return (r[0]?.n as number) || 0;
 }

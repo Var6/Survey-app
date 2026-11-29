@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
-import { surveysCol, type SurveyDoc, type SyncState } from "./models";
+import { HttpError } from "./api";
+import { deletedSurveysCol, surveysCol, type SurveyDoc, type SyncState } from "./models";
 import { SETTLEMENT_BY_CODE } from "./questionnaire/settlements";
 import { settlementLabels } from "./settlements";
 
@@ -420,7 +421,8 @@ export async function syncSurveyById(
   const surveys = await surveysCol();
   const _id = typeof id === "string" ? new ObjectId(id) : id;
   const survey = await surveys.findOne({ _id });
-  if (!survey) throw new Error("Survey not found");
+  // A 404, so callers can tell "moved to the bin" apart from a failed push.
+  if (!survey) throw new HttpError(404, "Survey not found — it may have been deleted");
 
   // Incomplete surveys never leave Mongo — sync only after completion.
   if (survey.status !== "complete") {
@@ -435,6 +437,8 @@ export async function syncSurveyById(
   } catch {
     /* fall back to the seed label inside the mapper */
   }
+  // Mark the push as in flight so the survey is not moved to the bin under it.
+  await surveys.updateOne({ _id }, { $set: { "sync.inFlightAt": new Date() } });
   const result = await pushSurveyToFrappe(survey, areaLabel);
   const now = new Date();
   const attempts = (survey.sync?.attempts || 0) + 1;
@@ -456,6 +460,14 @@ export async function syncSurveyById(
         error: result.error,
       };
 
-  await surveys.updateOne({ _id }, { $set: { sync, updatedAt: now } });
+  const res = await surveys.updateOne({ _id }, { $set: { sync, updatedAt: now } });
+  // Moved to the bin while the push was in flight: keep the sync state (and
+  // the Frappe id) on the bin entry so a restore brings it back.
+  if (res.matchedCount === 0) {
+    await (await deletedSurveysCol()).updateOne(
+      { surveyId: _id, status: { $in: ["deleting", "deleted", "restoring"] } },
+      { $set: { "survey.sync": sync, ...(sync.frappeId ? { frappeId: sync.frappeId } : {}) } }
+    );
+  }
   return sync;
 }

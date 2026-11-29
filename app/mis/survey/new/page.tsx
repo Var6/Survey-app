@@ -1,10 +1,10 @@
-import { redirect } from "next/navigation";
+import { redirect, notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { PageTitle } from "@/components/ui";
 import SurveyForm from "@/components/SurveyForm";
 import { projectsCol } from "@/lib/models";
 import { settlementOptions } from "@/lib/settlements";
-import { loadResumableSurvey } from "@/lib/surveys";
+import { loadEditableSurvey, loadResumableSurvey } from "@/lib/surveys";
 
 export const metadata = { title: "New survey · MIS" };
 
@@ -21,13 +21,21 @@ async function getProjects() {
 export default async function MisNewSurveyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ resume?: string }>;
+  searchParams: Promise<{ resume?: string; edit?: string }>;
 }) {
   const user = await currentUser();
   if (!user) redirect("/login");
 
-  const { resume: resumeId } = await searchParams;
-  const resume = resumeId ? await loadResumableSurvey(resumeId, user) : null;
+  // ?resume=<id> finishes an incomplete survey; ?edit=<id> also opens a
+  // completed one for correction (MIS, Programme Manager and Director).
+  const { resume: resumeId, edit: editId } = await searchParams;
+  const resume = editId
+    ? await loadEditableSurvey(editId, user)
+    : resumeId
+      ? await loadResumableSurvey(resumeId, user)
+      : null;
+  if (editId && !resume) notFound();
+  const editing = resume?.mode === "edit";
 
   const projects = await getProjects();
   const options = await settlementOptions();
@@ -35,13 +43,25 @@ export default async function MisNewSurveyPage({
   return (
     <div>
       <PageTitle
-        title={resume ? "Resume survey" : "New survey"}
-        subtitle={
-          resume
-            ? `Continue filling ${resume.householdId}`
-            : "Record a household baseline survey"
+        title={
+          editing
+            ? `Edit survey · ${resume.householdId}`
+            : resume
+              ? "Resume survey"
+              : "New survey"
         }
-        back={{ href: "/mis/surveys" }}
+        subtitle={
+          editing
+            ? "Correct the answers on a completed survey"
+            : resume
+              ? `Continue filling ${resume.householdId}`
+              : "Record a household baseline survey"
+        }
+        back={
+          editing
+            ? { href: `/mis/surveys/${resume.surveyId}`, label: "Survey" }
+            : { href: "/mis/surveys" }
+        }
       />
       <SurveyForm
         role="director"

@@ -5,44 +5,59 @@ import {
   type MonthlyReportDoc,
   type UserDoc,
 } from "@/lib/models";
-import { defaultReportMonth, monthKey } from "./month";
-import { istParts } from "@/lib/time";
+import { monthKey, recentMonths } from "./month";
 
 /* Server-side readers for the monthly report pages. Imports the database, so
    never pull this into a client component — use lib/monthly/month.ts there. */
 
-function monthRange(key: string) {
-  const [y, m] = key.split("-").map(Number);
-  return { $gte: new Date(Date.UTC(y, m - 1, 1)), $lt: new Date(Date.UTC(y, m, 1)) };
-}
-
 /**
- * The month a NEW report should open on. Normally the month that just
- * finished; once that one is filed, the current month. A draft or returned
- * report still counts as open, so the author lands back on it rather than
- * being offered a month they cannot file for.
+ * The month a NEW report should open on — always a FINISHED month, never the
+ * current one. Normally the month that just finished; once that one is filed,
+ * the most recent earlier month the author left open (a draft or a report
+ * returned for changes), so they land back on unfinished work. When nothing
+ * is open it is still the month that just finished, and the form shows its
+ * "already submitted" notice rather than opening a month that has not ended.
  */
 export async function suggestOpenMonth(userId: ObjectId): Promise<string> {
   const now = new Date();
-  // The current month on the India calendar, to agree with defaultReportMonth.
-  const ist = istParts(now);
-  const current = `${ist.year}-${String(ist.month).padStart(2, "0")}`;
-  const candidates = [...new Set([defaultReportMonth(now), current])];
+  const months = recentMonths(6, now); // newest first, finished months only
+  const latest = months[0];
+  const oldest = months[months.length - 1];
   const col = await monthlyReportsCol();
+  const docs = await col
+    .find(
+      {
+        programmeManagerId: userId,
+        monthStart: {
+          $gte: new Date(`${oldest}-01T00:00:00Z`),
+          $lt: nextMonthStart(latest),
+        },
+      },
+      { projection: { monthStart: 1, status: 1 } }
+    )
+    .toArray();
 
-  for (const key of candidates) {
-    const docs = await col
-      .find(
-        { programmeManagerId: userId, monthStart: monthRange(key) },
-        { projection: { status: 1 } }
-      )
-      .toArray();
-    const open = docs.length === 0 || docs.some((d) => d.status === "draft" || d.status === "returned");
-    if (open) return key;
+  const byMonth = new Map<string, string[]>();
+  for (const d of docs) {
+    const k = monthKey(d.monthStart);
+    byMonth.set(k, [...(byMonth.get(k) || []), d.status]);
   }
-  // Everything recent is already filed; the form's month picker lets them
-  // choose, so fall back to the current month.
-  return current;
+  const isOpen = (s: string) => s === "draft" || s === "returned";
+
+  // The month that just finished is open when it has no report yet.
+  if (!byMonth.has(latest) || byMonth.get(latest)!.some(isOpen)) return latest;
+  // Otherwise only an earlier report a reviewer SENT BACK. Drafts are not
+  // enough: switching months in the picker leaves empty drafts behind, and
+  // reopening those is exactly the "I file October, I get September" mix-up.
+  // Months with no report at all are not offered either — a mobiliser who
+  // joined in October is not pushed to file for August.
+  const returned = months.find((k) => (byMonth.get(k) || []).includes("returned"));
+  return returned ?? latest;
+}
+
+function nextMonthStart(key: string): Date {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 1));
 }
 
 /**

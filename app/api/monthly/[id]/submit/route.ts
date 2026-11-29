@@ -4,7 +4,8 @@ import { monthlyReportsCol } from "@/lib/models";
 import { publicMonthlyReport } from "@/lib/serialize";
 import { variantForAuthorRole } from "@/lib/monthly/variants";
 import { deadlineFor, isLate } from "@/lib/monthly/deadline";
-import { monthKey } from "@/lib/monthly/month";
+import { monthKey, isFileableMonth } from "@/lib/monthly/month";
+import { monthOf, computeMonthlyDashboard } from "@/lib/monthly/dashboard";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,17 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     }
     if (doc.status !== "draft" && doc.status !== "returned") {
       return json({ error: "Report already submitted" }, 409);
+    }
+    // A draft made for a month that has not ended yet waits until it has. A
+    // returned report was filed once already, so it may always go back.
+    if (doc.status === "draft" && !isFileableMonth(monthKey(doc.monthStart))) {
+      return json(
+        {
+          error:
+            "महीना पूरा होने के बाद ही उसकी रिपोर्ट भरी जा सकती है / A month can be reported only after it ends",
+        },
+        400
+      );
     }
 
     const variant = variantForAuthorRole(doc.authorRole);
@@ -66,11 +78,20 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     // Late filings are still accepted (never lock people out) but are marked,
     // so the review screens can show them. The deadline is the 4th, India time.
     const month = monthKey(doc.monthStart);
+    // Freeze the numbers as they stand at submission, not whenever the draft
+    // was last opened — otherwise a draft opened early keeps a few days' data.
+    const { monthStart, monthEnd } = monthOf(doc.monthStart);
+    const dashboard = await computeMonthlyDashboard(
+      monthStart,
+      monthEnd,
+      doc.authorRole === "cm" ? { mobiliserId: doc.programmeManagerId } : undefined
+    );
     await col.updateOne(
       { _id },
       {
         $set: {
           status: "submitted",
+          dashboard,
           submittedAt: now,
           updatedAt: now,
           late: isLate(month, now),

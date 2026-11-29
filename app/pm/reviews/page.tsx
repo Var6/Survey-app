@@ -13,7 +13,8 @@ export default function PmReviewsPage() {
       <MonthlyReviewClient
         scope="review"
         printBase="/pm"
-        bulkPdfHref="/pm/monthly-print?scope=review"
+        // The client adds scope=review and the filters on screen to this.
+        bulkPdfHref="/pm/monthly-print"
       />
     </div>
   );

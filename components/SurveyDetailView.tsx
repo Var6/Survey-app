@@ -169,6 +169,11 @@ export default function SurveyDetailView({ survey }: { survey: SurveyDetail }) {
             </dd>
           </div>
         </dl>
+        {survey.lastEditedAt && (
+          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400 print:text-black">
+            Edited by {survey.lastEditedByName || "office staff"} on {formatDate(survey.lastEditedAt)}
+          </p>
+        )}
       </div>
 
       {/* All questionnaire sections, schema-driven. */}

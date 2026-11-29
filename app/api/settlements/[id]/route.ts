@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { json, handleError, requireRoles, readJson } from "@/lib/api";
-import { settlementsCol, surveysCol } from "@/lib/models";
+import { deletedSurveysCol, settlementsCol, surveysCol } from "@/lib/models";
 
 export const runtime = "nodejs";
 
@@ -87,6 +87,17 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
       return json(
         {
           error: `${doc.label} has ${used} survey${used === 1 ? "" : "s"}. Retire it instead of deleting, so the existing data keeps its community name.`,
+        },
+        409
+      );
+    }
+    // Surveys in the bin still hold this code and its household-ID prefix: a
+    // new community reusing them would make a restore collide.
+    const binned = await (await deletedSurveysCol()).countDocuments({ settlementCode: doc.code, status: { $in: ["deleting", "deleted", "restoring"] } });
+    if (binned > 0) {
+      return json(
+        {
+          error: `${binned} deleted survey${binned === 1 ? "" : "s"} in the bin belong${binned === 1 ? "s" : ""} to ${doc.label}. Restore ${binned === 1 ? "it" : "them"} or remove ${binned === 1 ? "it" : "them"} for good first.`,
         },
         409
       );

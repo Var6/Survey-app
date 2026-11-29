@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { ProgressRing, StatTile, HBars } from "@/components/charts";
+import { istDateTimeLabel } from "@/lib/time";
 
 interface Split {
   code: string;
@@ -8,7 +9,19 @@ interface Split {
   week: number;
   cumulative: number;
 }
+/**
+ * A dashboard as computed by lib/weekly/dashboard.ts — live, or frozen inside
+ * a saved report. Fields added later are optional so older snapshots (no
+ * scope / asOf, and still carrying the retired daily-report survey, urgent
+ * and follow-up totals) render without them.
+ */
 interface Dash {
+  /** Whose numbers these are; absent in snapshots saved before CM reports were scoped (all programme-wide). */
+  scope?: "programme" | "cm";
+  /** When the figures were computed (ISO). */
+  asOf?: string;
+  /** Last day (YYYY-MM-DD) the cumulative figures count up to. */
+  cumulativeUpTo?: string;
   settlementsCovered: number;
   totalSettlements: number;
   mobiliserDeployment: number;
@@ -28,9 +41,15 @@ interface Dash {
   targets: Record<string, number>;
   settlementSplit: Split[];
   dailyReports: number;
-  dailySurveysReported: number;
-  dailyUrgentCases: number;
-  dailyFollowUps: number;
+  /** CMs who filed a daily report in the period. */
+  dailyReporters?: number;
+}
+
+/** "2026-10-31" → "31 Oct 2026", read as a calendar day (no time zone shift). */
+function dayLabel(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 const TG_LABEL: Record<string, string> = {
@@ -65,12 +84,15 @@ function Ring({
   label,
   color = "text-teal-600",
   href,
+  maxLabel,
 }: {
   value: number;
   max: number;
   label: string;
   color?: string;
   href?: string;
+  /** Words under the ring after the max ("of 1600 target"); defaults to "of <max>". */
+  maxLabel?: string;
 }) {
   const wrap = (inner: React.ReactNode) =>
     href ? (
@@ -86,7 +108,7 @@ function Ring({
         <span className="text-lg font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
           {value}
         </span>
-        <span className="text-[10px] text-zinc-400">of {max}</span>
+        <span className="text-[10px] text-zinc-400">{maxLabel || `of ${max}`}</span>
       </ProgressRing>
       <div>
         <p className="text-sm font-medium leading-tight text-zinc-600 dark:text-zinc-300">
@@ -106,6 +128,8 @@ export default function WeeklyDashboard({
   periodLabel = "week",
   basePath,
   range,
+  scope = "programme",
+  ownerName,
 }: {
   dashboard: Dash | null;
   periodLabel?: string;
@@ -117,34 +141,71 @@ export default function WeeklyDashboard({
   basePath?: string;
   /** The period shown, as India dates — used to open the survey list for just that period. */
   range?: { from: string; to: string };
+  /**
+   * Whose report this is: "cm" for a Community Mobiliser's own report. The
+   * figures' own `scope` wins; an old CM snapshot without one holds
+   * programme-wide figures and is labelled as such.
+   */
+  scope?: "programme" | "cm";
+  /**
+   * Author of the report when someone else is reading it (a reviewer). CM
+   * figures are then labelled with the author's name, not "Your".
+   */
+  ownerName?: string | null;
 }) {
   if (!dashboard) return null;
   const d = dashboard;
   const link = (path: string) => (basePath ? `${basePath}${path}` : undefined);
   const canSeeUsers = basePath === "/mis" || basePath === "/director";
-  const maxCum = Math.max(1, ...d.settlementSplit.map((s) => s.cumulative));
+  const split = Array.isArray(d.settlementSplit) ? d.settlementSplit : [];
+  const maxCum = Math.max(1, ...split.map((s) => s.cumulative));
+  // Snapshots saved before scoping were all computed for the whole programme.
+  const isCm = (d.scope || "programme") === "cm";
+  const oldProgrammeSnapshot = scope === "cm" && !isCm;
+  // "Your …" on the mobiliser's own form; "<name>'s …" for anyone reviewing it.
+  const whose = (cm: string) =>
+    ownerName ? cm.replace(/^Your /, `${ownerName}'s `).replace(/\byou\b/, ownerName) : cm;
+  const own = (programme: string, cm: string) => (isCm ? whose(cm) : programme);
+  const upTo = d.cumulativeUpTo ? `up to ${dayLabel(d.cumulativeUpTo)}` : "cumulative";
 
   return (
     <div className="space-y-4">
+      <div className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p>
+          <span className="font-medium text-zinc-700 dark:text-zinc-300">
+            {isCm ? whose("Your own surveys, cases and daily reports") : "Whole programme, all mobilisers"}
+          </span>
+          {d.asOf && <> · Figures as of {istDateTimeLabel(d.asOf)}</>}
+        </p>
+        {oldProgrammeSnapshot && (
+          <p className="mt-1 text-amber-700 dark:text-amber-400">
+            Saved before reports counted only the mobiliser&apos;s own work: these are whole-programme figures.
+          </p>
+        )}
+      </div>
+
       {/* Coverage rings */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className={`grid gap-4 ${isCm ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
         <Ring
           value={d.settlementsCovered}
           max={d.totalSettlements}
-          label={`Settlements covered this ${periodLabel}`}
+          label={own(`Settlements covered this ${periodLabel}`, `Settlements you covered this ${periodLabel}`)}
           href={link("/communities")}
         />
-        <Ring
-          value={d.mobiliserDeployment}
-          max={d.totalMobilisers}
-          label={`Mobilisers active this ${periodLabel}`}
-          color="text-indigo-500"
-          href={canSeeUsers ? link("/users") : undefined}
-        />
+        {!isCm && (
+          <Ring
+            value={d.mobiliserDeployment}
+            max={d.totalMobilisers}
+            label={`Mobilisers active this ${periodLabel}`}
+            color="text-indigo-500"
+            href={canSeeUsers ? link("/users") : undefined}
+          />
+        )}
         <Ring
           value={d.householdsCumulative}
           max={d.targetHouseholds}
-          label="Households surveyed (cumulative)"
+          maxLabel={isCm ? `of ${d.targetHouseholds} programme target` : undefined}
+          label={own(`Households surveyed ${upTo}`, `Your households surveyed ${upTo}`)}
           color="text-emerald-500"
           href={link("/surveys?status=complete")}
         />
@@ -153,17 +214,17 @@ export default function WeeklyDashboard({
       {/* Headline tiles */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         <StatTile
-          label={`Households surveyed (${periodLabel})`}
+          label={own(`Households surveyed this ${periodLabel}`, `Your households surveyed this ${periodLabel}`)}
           value={d.householdsWeek}
           href={link(range ? `/surveys?status=complete&from=${range.from}&to=${range.to}` : "/surveys?status=complete")}
         />
         <StatTile
-          label="Households need follow-up"
+          label={own("Households need follow-up", "Your households needing follow-up")}
           value={d.followupHouseholds}
           href={link("/cases/all?status=open")}
         />
         <StatTile
-          label="Urgent health cases"
+          label={own("Urgent health cases", "Your urgent health cases")}
           value={d.urgentHealth}
           tone={d.urgentHealth > 0 ? "alert" : "normal"}
           href={link("/cases/health?status=open&priority=urgent")}
@@ -171,13 +232,13 @@ export default function WeeklyDashboard({
         {d.pregnantWomen !== undefined && d.mothersWithNewborn !== undefined ? (
           <>
             <StatTile
-              label="Pregnant women"
+              label={own("Pregnant women", "Pregnant women (your cases)")}
               value={d.pregnantWomen}
               tone={d.pregnantWomen > 0 ? "warn" : "normal"}
               href={link("/cases/maternal?status=open&segment=pregnant")}
             />
             <StatTile
-              label="Mothers with newborn"
+              label={own("Mothers with newborn", "Mothers with newborn (your cases)")}
               value={d.mothersWithNewborn}
               tone={d.mothersWithNewborn > 0 ? "warn" : "normal"}
               href={link("/cases/maternal?status=open&segment=newborn_mother")}
@@ -185,19 +246,19 @@ export default function WeeklyDashboard({
           </>
         ) : (
           <StatTile
-            label="Pregnant / new mothers"
+            label={own("Pregnant / new mothers", "Pregnant / new mothers (your cases)")}
             value={d.pregnant}
             tone={d.pregnant > 0 ? "warn" : "normal"}
             href={link("/cases/maternal?status=open")}
           />
         )}
         <StatTile
-          label="Entitlement gaps"
+          label={own("Entitlement gaps", "Your entitlement gaps")}
           value={d.entitlementGaps}
           href={link("/cases/entitlements?status=open")}
         />
         <StatTile
-          label="PWD households"
+          label={own("PWD households", "Your PWD households")}
           value={d.pwd}
           hint={`${d.widow} widow / single women`}
           href={link("/surveys?status=complete&pwd=1")}
@@ -208,10 +269,10 @@ export default function WeeklyDashboard({
         {/* Target groups bar chart */}
         <Card>
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-            Target groups (cumulative)
+            {own("Target groups", "Target groups in your households")} ({upTo})
           </p>
           <HBars
-            data={Object.entries(d.targets).map(([k, v]) => ({
+            data={Object.entries(d.targets || {}).map(([k, v]) => ({
               label: TG_LABEL[k] || k,
               value: v,
               className: TG_COLOR[k] || "bg-teal-500",
@@ -222,7 +283,7 @@ export default function WeeklyDashboard({
         {/* Settlement coverage: cumulative track + this-period overlay */}
         <Card>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-            Settlement coverage
+            {own("Settlement coverage", "Your settlement coverage")}
           </p>
           <p className="mb-3 flex items-center gap-3 text-[11px] text-zinc-400">
             <span className="flex items-center gap-1">
@@ -230,11 +291,11 @@ export default function WeeklyDashboard({
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-sm bg-teal-200 dark:bg-teal-900" />{" "}
-              cumulative
+              {upTo}
             </span>
           </p>
           <div className="space-y-2">
-            {d.settlementSplit.map((s) => {
+            {split.map((s) => {
               const row = (
               <>
                 <div
@@ -280,36 +341,27 @@ export default function WeeklyDashboard({
         </Card>
       </div>
 
-      {/* CM daily reports */}
+      {/* CM daily reports. The daily form no longer asks for survey, urgent-case or
+          follow-up numbers, so older snapshots' totals for those are not shown. */}
       <CardLink href={canSeeUsers ? link("/reports") : undefined}>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-          CM daily reports (this {periodLabel})
+          {own("CM daily reports", "Your daily reports")} (this {periodLabel})
         </p>
-        <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 text-center text-xs">
           <div>
             <p className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-              {d.dailyReports}
+              {d.dailyReports ?? 0}
             </p>
             <p className="text-zinc-500">Reports filed</p>
           </div>
-          <div>
-            <p className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-              {d.dailySurveysReported}
-            </p>
-            <p className="text-zinc-500">Surveys reported</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-              {d.dailyUrgentCases}
-            </p>
-            <p className="text-zinc-500">Urgent cases</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-              {d.dailyFollowUps}
-            </p>
-            <p className="text-zinc-500">Follow-ups</p>
-          </div>
+          {!isCm && d.dailyReporters !== undefined && (
+            <div>
+              <p className="text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                {d.dailyReporters}
+              </p>
+              <p className="text-zinc-500">CMs who filed</p>
+            </div>
+          )}
         </div>
         {canSeeUsers && <p className="mt-2 text-center text-[11px] font-medium text-teal-600 dark:text-teal-400">Open the daily reports →</p>}
       </CardLink>

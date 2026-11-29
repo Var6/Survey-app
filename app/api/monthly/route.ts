@@ -5,6 +5,7 @@ import { publicMonthlyReport } from "@/lib/serialize";
 import { monthFromKey, computeMonthlyDashboard } from "@/lib/monthly/dashboard";
 import { variantForRole, monthlyReportId } from "@/lib/monthly/variants";
 import { buildMonthlyFilter } from "@/lib/monthly/query";
+import { isFileableMonth, isMonthKey } from "@/lib/monthly/month";
 import { SETTLEMENTS } from "@/lib/questionnaire/settlements";
 
 export const runtime = "nodejs";
@@ -38,7 +39,7 @@ export async function GET(req: Request) {
 }
 
 /**
- * Open (or create) the current month's report for whoever is calling —
+ * Open (or create) a finished month's report for whoever is calling —
  * Programme Manager, Community Mobiliser or MIS Supervisor. Each author gets
  * their own document for the month.
  */
@@ -54,6 +55,8 @@ export async function POST(req: Request) {
     const body = await readJson<{ month?: string }>(req).catch(() => ({ month: undefined }));
     const { monthStart, monthEnd, year, month } = monthFromKey(body?.month);
     const col = await monthlyReportsCol();
+    // A mobiliser's report counts their own work; PM and MIS see the programme.
+    const scope = variant.key === "cm" ? { mobiliserId: user._id! } : undefined;
 
     // CM reports are per-mobiliser, so their id carries the mobiliser code.
     // Two mobilisers have shared a code before now, which would hand one of
@@ -70,9 +73,25 @@ export async function POST(req: Request) {
       existing = await col.findOne({ reportId });
     }
 
+    // Never start or continue a draft for the current or a future month: a
+    // report filed before its month ends would freeze a few days of work under
+    // that month's name. A report already filed (or returned) for such a month
+    // before this rule still opens, so nobody is locked out of their own work.
+    // (A malformed month still falls back to the default month, as before.)
+    const tooEarly = isMonthKey(body?.month) && !isFileableMonth(body.month);
+    if (tooEarly && (!existing || existing.status === "draft")) {
+      return json(
+        {
+          error:
+            "महीना पूरा होने के बाद ही उसकी रिपोर्ट भरी जा सकती है / A month can be reported only after it ends",
+        },
+        400
+      );
+    }
+
     if (existing) {
       if (existing.status === "draft" || existing.status === "returned") {
-        const dashboard = await computeMonthlyDashboard(monthStart, monthEnd);
+        const dashboard = await computeMonthlyDashboard(monthStart, monthEnd, scope);
         await col.updateOne(
           { _id: existing._id },
           { $set: { dashboard, updatedAt: new Date() } }
@@ -82,7 +101,7 @@ export async function POST(req: Request) {
       return json({ report: publicMonthlyReport(existing, { pmName: user.name }) });
     }
 
-    const dashboard = await computeMonthlyDashboard(monthStart, monthEnd);
+    const dashboard = await computeMonthlyDashboard(monthStart, monthEnd, scope);
     const now = new Date();
     const doc: MonthlyReportDoc = {
       reportId,

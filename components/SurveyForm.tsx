@@ -102,20 +102,29 @@ export default function SurveyForm({
   projects?: { id: string; name: string }[];
   /** Where to go after submit (defaults by role). */
   homePath?: string;
-  /** Re-fill an incomplete survey: prefilled state + PATCH to the same record. */
+  /**
+   * Re-fill an incomplete survey (mode "resume") or correct a completed one
+   * (mode "edit", office only): prefilled state + PATCH to the same record.
+   */
   resume?: {
     surveyId: string;
     householdId: string;
     values: Values;
     rows: Rows;
     projectId?: string;
+    /** ISO time of the stored version; the server refuses the save if it changed. */
+    updatedAt?: string;
+    mode?: "resume" | "edit";
   };
 }) {
   const router = useRouter();
+  /** Correcting a completed survey: it stays complete and keeps its community. */
+  const editing = resume?.mode === "edit";
   /** Auto interview timestamp: captured when the form opens. */
   const interviewStart = useRef(new Date());
 
   const initial = useMemo<Values>(() => {
+    if (resume?.mode === "edit") return { ...resume.values, form_complete_status: "complete" };
     if (resume) return { ...resume.values };
     const v: Values = {
       form_version: "V1.0",
@@ -171,6 +180,8 @@ export default function SurveyForm({
     setField: (name: string, v: unknown) => void,
     keyPrefix: string
   ) {
+    // A completed survey stays complete: its status question is not asked again.
+    if (editing && field.name === "form_complete_status") return null;
     const required = isFieldRequired(field, ctx) && !(field.name === "mobiliser_code" && role === "director");
     const err = errors[keyPrefix + field.name];
 
@@ -205,12 +216,13 @@ export default function SurveyForm({
         <input
           className={inputClass}
           value={(value as string) || ""}
-          readOnly={role === "cm"}
-          placeholder={role === "director" ? "कोई भी नाम लिखें" : undefined}
+          // Who surveyed the household is fixed once it is complete.
+          readOnly={role === "cm" || editing}
+          placeholder={role === "director" && !editing ? "कोई भी नाम लिखें" : undefined}
           onChange={(e) => onChange(e.target.value)}
         />
       );
-    } else if (field.name === "mobiliser_code" && role === "cm" && mobiliserCode) {
+    } else if (field.name === "mobiliser_code" && ((role === "cm" && mobiliserCode) || editing)) {
       control = <input className={inputClass} value={String(value || "")} readOnly />;
     } else if (field.type === "select" || field.name === "mobiliser_code") {
       const opts =
@@ -221,6 +233,8 @@ export default function SurveyForm({
         <select
           className={inputClass}
           value={(value as string) || ""}
+          // The community is part of the household ID — fixed once complete.
+          disabled={editing && field.name === "settlement_name"}
           onChange={(e) => onChange(e.target.value)}
         >
           <option value="">— चुनें —</option>
@@ -388,25 +402,51 @@ export default function SurveyForm({
   }
 
   /* ── Validation ─────────────────────────────────────────── */
+  const isBlank = (v: unknown) =>
+    v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+  /**
+   * Editing a completed survey: a question that was already unanswered on the
+   * saved survey and is still blank does not block the save, so a small
+   * correction to an old survey is never held up by questions added later.
+   */
+  // Only a question the saved survey actually showed (its section, its
+  // condition, and for a roster its row) counts as "already unanswered". A
+  // member added in this edit, or a follow-up question an edited answer has
+  // just revealed, is validated like any other.
+  const storedValues = resume?.values ?? {};
+  const shownBefore = (cond: Parameters<typeof evalCondition>[0], ctx: Record<string, unknown>) =>
+    editing && evalCondition(cond, ctx);
+  const leftBlank = (value: unknown, stored: unknown, wasShown: boolean) =>
+    editing && wasShown && isBlank(value) && isBlank(stored);
+
   function computeErrors(sections: Section[]): Record<string, string> {
     const errs: Record<string, string> = {};
     for (const section of sections) {
       if (!evalCondition(section.showWhen, values)) continue;
+      const sectionShownBefore = shownBefore(section.showWhen, storedValues);
       for (const item of section.items) {
         if (isRepeat(item)) {
           if (!evalCondition(item.showWhen, values)) continue;
           const count = Math.min(Number(values[item.countFrom]) || 0, REPEAT_CAP);
+          const storedRows = resume?.rows[item.name] ?? [];
+          const rosterShownBefore = sectionShownBefore && shownBefore(item.showWhen, storedValues);
           for (let i = 0; i < count; i++) {
             const row = (rows[item.name] || [])[i] || {};
             const ctx = { ...values, ...row };
+            const storedRow = i < storedRows.length ? storedRows[i] : undefined;
             for (const f of item.fields) {
               if (f.type === "note") continue;
+              const wasShown =
+                rosterShownBefore && !!storedRow && shownBefore(f.showWhen, { ...storedValues, ...storedRow });
+              if (leftBlank(row[f.name], storedRow?.[f.name], wasShown)) continue;
               const msg = validateField(f, row[f.name], ctx);
               if (msg) errs[`${item.name}.${i}.${f.name}`] = msg;
             }
           }
         } else if (item.type !== "note") {
           if (item.name === "mobiliser_code" && role === "director") continue;
+          const wasShown = sectionShownBefore && shownBefore(item.showWhen, storedValues);
+          if (leftBlank(values[item.name], storedValues[item.name], wasShown)) continue;
           const msg = validateField(item, values[item.name], values);
           if (msg) errs[item.name] = msg;
         }
@@ -452,7 +492,7 @@ export default function SurveyForm({
 
   async function submit() {
     setTopError(null);
-    if (role === "director" && !projectId) {
+    if (role === "director" && !projectId && !editing) {
       setStepIndex(0);
       setTopError("कृपया प्रोजेक्ट चुनें।");
       return;
@@ -474,7 +514,8 @@ export default function SurveyForm({
       Array.from({ length: countOf(n) }, (_, i) => (rows[name] || [])[i] || {});
 
     // Auto time-stamps for the interview (manual fields were removed).
-    // A resumed survey keeps its original start time.
+    // A resumed survey keeps its original start time; an edited completed
+    // survey keeps both, since the interview itself did not change.
     const hhmm = (d: Date) =>
       `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     const members = slice("household_members", "hh_total_members");
@@ -494,15 +535,27 @@ export default function SurveyForm({
         return a !== null && a >= lo && a <= hi && (!extra || extra(m));
       }).length;
 
+    // Older surveys recorded children and youth in separate rosters the form
+    // no longer shows; recounting from the member roster would lose them, so
+    // an edit of such a survey keeps its stored counts.
+    const legacyRosters =
+      editing &&
+      ["children_0_3", "children_4_12", "youth_13_24"].some((g) => (rows[g] || []).length > 0);
+
     const stamped = {
       ...values,
       interview_start_time:
         (resume && (values.interview_start_time as string)) || hhmm(interviewStart.current),
-      interview_end_time: hhmm(new Date()),
-      num_children_0_3: countAged(0, 3),
-      num_children_4_12: countAged(4, 12),
-      num_youth_13_24: countAged(13, 24),
-      num_women_15_49: countAged(15, 49, (m) => m.member_gender === "female"),
+      interview_end_time:
+        (editing && (values.interview_end_time as string)) || hhmm(new Date()),
+      ...(legacyRosters
+        ? {}
+        : {
+            num_children_0_3: countAged(0, 3),
+            num_children_4_12: countAged(4, 12),
+            num_youth_13_24: countAged(13, 24),
+            num_women_15_49: countAged(15, 49, (m) => m.member_gender === "female"),
+          }),
     };
 
     const payload = {
@@ -510,14 +563,17 @@ export default function SurveyForm({
       mobiliserCode: values.mobiliser_code,
       projectId: role === "director" ? projectId : undefined,
       formVersion: values.form_version || "V1.0",
-      status: (values.form_complete_status as string) || "complete",
+      status: editing ? "complete" : (values.form_complete_status as string) || "complete",
       data: stamped,
       members,
       gps: (values.gps_location as object) || null,
+      expectedUpdatedAt: resume?.updatedAt,
     };
     const label =
       (values.head_name as string) || (values.respondent_name as string) || "Household";
     const home = homePath ?? (role === "director" ? "/director/surveys" : "/cm/surveys");
+    // After an edit, show the corrected survey.
+    const done = editing ? `${home}/${resume!.surveyId}` : home;
 
     // Re-filling updates the same record — the offline queue would create a
     // duplicate household, so resuming needs a connection.
@@ -540,13 +596,15 @@ export default function SurveyForm({
       } else {
         await apiFetch("/api/surveys", { method: "POST", body: JSON.stringify(payload) });
       }
-      router.replace(home);
+      router.replace(done);
       router.refresh();
     } catch (err) {
       if (canQueue && err instanceof TypeError) {
         enqueueSurvey(payload, label);
         router.replace(home);
         router.refresh();
+      } else if (editing && err instanceof TypeError) {
+        setTopError("No internet — editing a survey needs a connection.");
       } else if (resume && err instanceof TypeError) {
         setTopError("इंटरनेट नहीं है — अधूरा सर्वे जारी रखने के लिए इंटरनेट ज़रूरी है।");
       } else {
@@ -580,11 +638,21 @@ export default function SurveyForm({
         </h2>
       </div>
 
-      {resume && (
+      {editing ? (
+        <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+          <p>
+            Editing a completed survey · <b>{resume?.householdId}</b>
+          </p>
+          <p className="mt-0.5 text-xs">
+            It stays complete and in the same community. Members you rename or remove here stay
+            in the funder&apos;s system until removed there.
+          </p>
+        </div>
+      ) : resume ? (
         <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
           अधूरा सर्वे जारी है — घर ID: <b>{resume.householdId}</b>
         </p>
-      )}
+      ) : null}
 
       {topError && (
         <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
@@ -593,7 +661,8 @@ export default function SurveyForm({
       )}
 
       <div className="space-y-4">
-        {clampedIndex === 0 && role === "director" && (
+        {/* An edit never moves a survey to another project (the save ignores it). */}
+        {clampedIndex === 0 && role === "director" && !editing && (
           <div>
             <label className={labelClass}>
               प्रोजेक्ट <span className="text-red-500">*</span>

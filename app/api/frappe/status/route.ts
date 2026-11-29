@@ -7,6 +7,7 @@ import {
   frappeConfigured,
 } from "@/lib/frappe";
 import { settlementLabels } from "@/lib/settlements";
+import { completeSurveyFilter } from "@/lib/dashboard/definitions";
 
 export const runtime = "nodejs";
 
@@ -22,11 +23,14 @@ export async function GET() {
     const surveys = await surveysCol();
     const labels = await settlementLabels();
 
+    // Complete surveys only: a partial survey is never sent to Frappe, so
+    // counting it would leave it "waiting" for ever. total = synced + pending + failed.
+    const complete = completeSurveyFilter();
     const [total, synced, pending, failed] = await Promise.all([
-      surveys.countDocuments({}),
-      surveys.countDocuments({ "sync.status": "synced" }),
-      surveys.countDocuments({ "sync.status": "pending" }),
-      surveys.countDocuments({ "sync.status": "failed" }),
+      surveys.countDocuments(complete),
+      surveys.countDocuments({ ...complete, "sync.status": "synced" }),
+      surveys.countDocuments({ ...complete, "sync.status": "pending" }),
+      surveys.countDocuments({ ...complete, "sync.status": "failed" }),
     ]);
 
     // Sample the most recent synced households and run them through the real
@@ -52,6 +56,7 @@ export async function GET() {
     return json({
       configured: frappeConfigured(),
       counts: { total, synced, pending, failed, sampled: sample.length },
+      labels: { total: "Complete surveys", synced: "Sent to Frappe", pending: "Waiting", failed: "Failed" },
       members: { inApp: memberRows, pushed: membersPushed },
       household: HOUSEHOLD_FIELD_MAP.map((f) => ({
         frappe: f.frappe,

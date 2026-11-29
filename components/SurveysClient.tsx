@@ -7,6 +7,7 @@ import { apiFetch, formatDate } from "@/lib/client";
 import { Card, Empty, Badge, inputClass, btnGhost } from "@/components/ui";
 import { useSettlements } from "@/lib/useSettlements";
 import Pagination from "@/components/Pagination";
+import DeleteSurveyDialog from "@/components/DeleteSurveyDialog";
 
 const PAGE_SIZE = 100;
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -53,7 +54,10 @@ export default function SurveysClient({
   // to their own surveys.
   const isDirector = scope === "director" || scope === "mis";
   const canExport = isDirector;
+  // Every office role can move a survey to the bin (and restore it from there).
+  const canDelete = isDirector;
   const pathname = usePathname();
+  const binPath = `/${pathname.split("/")[1] ?? ""}/surveys-deleted`;
   // Dashboard boxes open this page with filters already set (?settlement=…&pwd=1).
   const urlParams = useSearchParams();
   const pick = (k: string) => urlParams.get(k) ?? "";
@@ -65,6 +69,12 @@ export default function SurveysClient({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [mobilisers, setMobilisers] = useState<CM[]>([]);
+  const [deleting, setDeleting] = useState<SurveyRow | null>(null);
+  // "Moved to the bin" line — from a delete here, or ?deleted=<householdId>
+  // when the detail page sends the user back after deleting.
+  const [deleted, setDeleted] = useState<{ householdId: string; cases?: number; binId?: string } | null>(() =>
+    pick("deleted") ? { householdId: pick("deleted") } : null
+  );
 
   const [mobiliserId, setMobiliserId] = useState(() => pick("mobiliserId"));
   const [settlement, setSettlement] = useState(() => pick("settlement"));
@@ -106,6 +116,12 @@ export default function SurveysClient({
       const r = await apiFetch<{ surveys: SurveyRow[]; total: number; summary: Summary }>(
         `/api/surveys?${query()}&limit=${PAGE_SIZE}&page=${page}`
       );
+      // The last row of the last page was just deleted: show the page before.
+      const last = Math.max(Math.ceil(r.total / PAGE_SIZE), 1);
+      if (page > last) {
+        setPage(last);
+        return;
+      }
       setRows(r.surveys);
       setTotal(r.total);
       setSummary(r.summary);
@@ -129,20 +145,6 @@ export default function SurveysClient({
     }
   }, [isDirector]);
 
-  async function removeSurvey(id: string, householdId: string) {
-    if (
-      !window.confirm(
-        `Delete survey ${householdId} permanently? Cases derived from it are removed too.`
-      )
-    )
-      return;
-    try {
-      await apiFetch(`/api/surveys/${id}`, { method: "DELETE" });
-      await load();
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
 
   return (
     <div className="space-y-4">
@@ -280,8 +282,27 @@ export default function SurveysClient({
             <span>Not synced {summary.notSynced.toLocaleString("en-IN")}</span>
           </>
         )}
+        {canDelete && (
+          <Link href={binPath} className="ml-auto text-xs font-medium text-teal-600 hover:underline dark:text-teal-400">
+            Deleted surveys →
+          </Link>
+        )}
       </div>
       {err && <p className="text-sm text-red-600">{err}</p>}
+      {deleted && (
+        <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+          <span>
+            Survey {deleted.householdId} moved to the bin
+            {deleted.cases ? ` with ${deleted.cases} case${deleted.cases === 1 ? "" : "s"}` : ""}.
+          </span>
+          <Link href={deleted.binId ? `${binPath}?open=${deleted.binId}` : binPath} className="font-semibold underline">
+            Deleted surveys
+          </Link>
+          <button type="button" onClick={() => setDeleted(null)} className="ml-auto text-xs opacity-70 hover:opacity-100" aria-label="Dismiss">
+            ✕
+          </button>
+        </p>
+      )}
 
       {!loading && rows.length === 0 ? (
         <Empty>No surveys match these filters yet.</Empty>
@@ -317,10 +338,19 @@ export default function SurveysClient({
                       {scope === "cm" ? "जारी रखें" : "Resume"}
                     </Link>
                   )}
-                  {scope === "director" && (
+                  {/* Office roles can also correct a completed survey. */}
+                  {r.status === "complete" && scope !== "cm" && (
+                    <Link
+                      href={`${formPath(pathname)}?edit=${r.id}`}
+                      className="rounded px-1.5 py-0.5 text-xs font-medium text-teal-600 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/30"
+                    >
+                      Edit
+                    </Link>
+                  )}
+                  {canDelete && (
                     <button
                       className="rounded px-1.5 py-0.5 text-xs font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-                      onClick={() => removeSurvey(r.id, r.householdId)}
+                      onClick={() => setDeleting(r)}
                     >
                       Delete
                     </button>
@@ -343,6 +373,25 @@ export default function SurveysClient({
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
       />
+
+      {deleting && (
+        <DeleteSurveyDialog
+          surveyId={deleting.id}
+          householdId={deleting.householdId}
+          headName={deleting.headName}
+          frappeId={deleting.sync.frappeId}
+          onClose={() => setDeleting(null)}
+          onDeleted={(res) => {
+            setDeleting(null);
+            setDeleted({ householdId: res.householdId, cases: res.counts.cases, binId: res.binId });
+            load();
+          }}
+          onGone={() => {
+            setDeleting(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

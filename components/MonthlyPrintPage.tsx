@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { monthlyReportsCol, usersCol, type UserDoc } from "@/lib/models";
 import { buildMonthlyFilter } from "@/lib/monthly/query";
 import { loadMonthlyReportForUser } from "@/lib/monthly/load";
+import { isMonthKey, monthLabel } from "@/lib/monthly/month";
 import MonthlyReportPrint from "@/components/MonthlyReportPrint";
 import PrintButton from "@/components/PrintButton";
 import { Empty } from "@/components/ui";
@@ -33,11 +34,12 @@ export default async function MonthlyPrintPage({
   // "my reports" filter hides) got a blank page.
   const one = sp.get("id");
   let docs;
+  let filter: Record<string, unknown> = {};
   if (one) {
     const loaded = await loadMonthlyReportForUser(one, user);
     docs = loaded ? [loaded.doc] : [];
   } else {
-    const filter = buildMonthlyFilter(user, sp);
+    filter = buildMonthlyFilter(user, sp);
     docs = await col.find(filter).sort({ monthStart: -1, reportId: 1 }).limit(200).toArray();
   }
 
@@ -48,7 +50,40 @@ export default async function MonthlyPrintPage({
     : [];
   const nameById = new Map(uDocs.map((u) => [String(u._id), u.name]));
 
-  const statusLabel = sp.get("status") || "all statuses";
+  // The header says exactly which set was printed — the same filters as the
+  // screen it came from — so the PDF can be checked against the list.
+  let filterLabel = "";
+  if (!one) {
+    const parts: string[] = [];
+    const role = sp.get("authorRole");
+    if (role === "cm") parts.push("Community Mobiliser reports");
+    else if (role === "mis") parts.push("MIS reports");
+    else if (role === "programme_manager") parts.push("Programme Manager reports");
+    // Name the CM only when the filter really applied (it is ignored on lists
+    // already pinned to the viewer).
+    const cm = sp.get("cm");
+    if (cm && String(filter.programmeManagerId) === cm) {
+      const cmDoc = await users.findOne({ _id: filter.programmeManagerId as ObjectId }, { projection: { name: 1 } });
+      parts.push(cmDoc?.name ?? "One CM");
+    }
+    const month = sp.get("month");
+    const from = sp.get("from");
+    const to = sp.get("to");
+    if (isMonthKey(month)) parts.push(monthLabel(month));
+    else if (isMonthKey(from) || isMonthKey(to)) {
+      parts.push(`${isMonthKey(from) ? monthLabel(from) : "…"} – ${isMonthKey(to) ? monthLabel(to) : "…"}`);
+    } else parts.push("all months");
+    const status = sp.get("status");
+    parts.push(
+      status === "filed"
+        ? "all filed"
+        : status && ["draft", "submitted", "approved", "returned"].includes(status)
+        ? status
+        : "all statuses"
+    );
+    if (sp.get("late") === "1") parts.push("late only");
+    filterLabel = parts.join(" · ");
+  }
 
   return (
     <div>
@@ -58,7 +93,9 @@ export default async function MonthlyPrintPage({
             Monthly reports — print / PDF
           </h1>
           <p className="text-sm text-zinc-500">
-            {docs.length} report{docs.length === 1 ? "" : "s"} ({statusLabel}) · one per page
+            {docs.length} report{docs.length === 1 ? "" : "s"}
+            {filterLabel ? ` (${filterLabel})` : ""} · one per page
+            {docs.length === 200 ? " · showing the first 200 — narrow the filter to print the rest" : ""}
           </p>
           <a href={backHref} className="text-sm text-teal-600 hover:underline dark:text-teal-400">
             ← Back to reports
@@ -66,6 +103,13 @@ export default async function MonthlyPrintPage({
         </div>
         <PrintButton />
       </div>
+
+      {filterLabel && docs.length > 0 && (
+        <p className="mb-2 hidden text-xs text-zinc-600 print:block">
+          Monthly reports · {filterLabel} · {docs.length} report{docs.length === 1 ? "" : "s"} · printed{" "}
+          {new Date().toISOString().slice(0, 10)}
+        </p>
+      )}
 
       {docs.length === 0 ? (
         <div className="print:hidden">

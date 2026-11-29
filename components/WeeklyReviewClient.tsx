@@ -164,12 +164,21 @@ export default function WeeklyReviewClient({
 
   return (
     <div className="space-y-4">
-      <select className={inputClass} value={status} onChange={(e) => setStatus(e.target.value)}>
-        <option value="submitted">Submitted (to review)</option>
-        <option value="approved">Approved</option>
-        <option value="returned">Returned</option>
-        <option value="">All</option>
-      </select>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <select className={`${inputClass} max-w-xs`} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="submitted">Submitted (to review)</option>
+          <option value="approved">Approved</option>
+          <option value="returned">Returned</option>
+          <option value="">All</option>
+        </select>
+        {/* The download is the list on screen: same status. */}
+        <a
+          href={`/api/weekly/export${status ? `?status=${status}` : ""}`}
+          className="rounded-lg border border-teal-600 px-3 py-1.5 text-sm font-semibold text-teal-700 transition hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/30"
+        >
+          ⬇ Download Excel
+        </a>
+      </div>
       {err && <p className="text-sm text-red-600">{err}</p>}
       {loading ? (
         <p className="text-sm text-zinc-500">Loading…</p>

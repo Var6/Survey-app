@@ -1,5 +1,6 @@
 import { casesCol } from "@/lib/models";
-import { computeDashboard } from "@/lib/weekly/dashboard";
+import { computeDashboard, type DashboardOpts } from "@/lib/weekly/dashboard";
+import { cmScopeClause } from "@/lib/cases/query";
 import { MODULE_LIST } from "@/lib/cases/modules";
 import { defaultReportMonth } from "./month";
 import { istToday } from "@/lib/time";
@@ -18,6 +19,8 @@ export function monthFromKey(key?: string | null) {
   return monthOf(base);
 }
 
+/** Stored month bounds are UTC days (monthStart = the 1st 00:00Z). Reports are
+ *  keyed on that, so it stays; an India-time window would move no survey today. */
 export function monthOf(date: Date) {
   const y = date.getUTCFullYear();
   const m = date.getUTCMonth();
@@ -28,11 +31,12 @@ export function monthOf(date: Date) {
 }
 
 /** Per-module case activity for PMM Section G (Action cases & service follow-up). */
-async function caseModuleStats(monthStart: Date, monthEnd: Date) {
+async function caseModuleStats(monthStart: Date, monthEnd: Date, opts: DashboardOpts = {}) {
   const col = await casesCol();
   const today = istToday();
   const agg = await col
     .aggregate([
+      ...(opts.mobiliserId ? [{ $match: cmScopeClause(opts.mobiliserId) }] : []),
       {
         $group: {
           _id: "$module",
@@ -94,8 +98,10 @@ async function caseModuleStats(monthStart: Date, monthEnd: Date) {
   });
 }
 
-export async function computeMonthlyDashboard(monthStart: Date, monthEnd: Date) {
-  const base = await computeDashboard(monthStart, monthEnd);
-  const caseStats = await caseModuleStats(monthStart, monthEnd);
+/** Month dashboard. With `mobiliserId` (a CM's own report) every survey and
+ *  case figure is that CM's own; see computeDashboard. */
+export async function computeMonthlyDashboard(monthStart: Date, monthEnd: Date, opts: DashboardOpts = {}) {
+  const base = await computeDashboard(monthStart, monthEnd, opts);
+  const caseStats = await caseModuleStats(monthStart, monthEnd, opts);
   return { ...base, caseStats };
 }
