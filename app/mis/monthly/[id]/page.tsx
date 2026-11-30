@@ -29,12 +29,14 @@ export default async function MisMonthlyReportPage({
   if (!loaded) notFound();
 
   const { doc, authorName } = loaded;
+  // Named for the month of WORK (filed in the month after), not the filing month.
+  const month = monthKey(doc.monthStart);
 
   return (
     <div>
       <div className="print:hidden">
         <PageTitle
-          title={`${monthLabel(monthKey(doc.monthStart))} · ${STATUS_LABEL[doc.status]}`}
+          title={`Work of ${monthLabel(month)} · ${STATUS_LABEL[doc.status]}`}
           subtitle={doc.reportId}
           back={{ href: "/mis/monthly", label: "My reports" }}
           action={<PrintButton />}

@@ -11,26 +11,37 @@ export const metadata = { title: "New monthly report · MIS" };
 export default async function MisNewMonthlyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; id?: string | string[] }>;
 }) {
   const user = await currentUser();
   if (!user) redirect("/login");
 
-  // ?month=YYYY-MM reopens a chosen month; otherwise the first month still open.
-  const { month } = await searchParams;
-  const initialMonth =
-    isMonthKey(month)
-      ? month
-      : await suggestOpenMonth(user._id!);
+  // ?id=<report id> reopens that exact report (the server checks it is the
+  // caller's own); ?month=YYYY-MM reopens a chosen month; otherwise the first
+  // month still open.
+  const { month, id } = await searchParams;
+  const reportDocId = typeof id === "string" && /^[a-f\d]{24}$/i.test(id) ? id : undefined;
+  const initialMonth = reportDocId
+    ? undefined
+    : isMonthKey(month)
+    ? month
+    : await suggestOpenMonth(user._id!);
 
   return (
     <div>
       <PageTitle
-        title="New monthly report"
+        title={reportDocId ? "Monthly report" : "New monthly report"}
         subtitle={MONTHLY_VARIANTS.mis.subtitle}
         back={{ href: "/mis/monthly", label: "My reports" }}
       />
-      <MonthlyReportForm variantKey="mis" basePath="/mis/monthly" initialMonth={initialMonth} />
+      {/* Keyed so a link to another report on this same page starts afresh. */}
+      <MonthlyReportForm
+        key={reportDocId ?? initialMonth}
+        variantKey="mis"
+        basePath="/mis/monthly"
+        initialMonth={initialMonth}
+        reportDocId={reportDocId}
+      />
     </div>
   );
 }

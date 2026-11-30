@@ -7,6 +7,7 @@ import WeeklyReviewClient from "./WeeklyReviewClient";
 import MonthlyReviewClient from "./MonthlyReviewClient";
 import ReportDetail from "./ReportDetail";
 import { Icon, IconName } from "./icons";
+import type { Role as UserRole } from "@/lib/models";
 
 interface DailyReport {
   id: string;
@@ -50,6 +51,9 @@ export default function ReportingHub({
   canReview = true,
   canDelete = canReview,
   printBase = "/director",
+  canManage = false,
+  viewerRole,
+  viewerId,
 }: {
   /** Area prefix for the print route, e.g. "/mis". */
   printBase?: string;
@@ -60,6 +64,15 @@ export default function ReportingHub({
    * Director-only; defaults to canReview, which only the Director's hub sets.
    */
   canDelete?: boolean;
+  /**
+   * MIS and Director: on a monthly report, "Edit report" and "Change month of
+   * work" (MonthlyReviewClient checks lib/monthly/access.ts per report).
+   */
+  canManage?: boolean;
+  /** The signed-in user, from the server page — the monthly view needs it to
+   *  tell an office correction from the viewer's own report. */
+  viewerRole?: UserRole;
+  viewerId?: string;
 } = {}) {
   const [role, setRole] = useState<Role | null>(null);
   const [type, setType] = useState<RType | null>(null);
@@ -146,6 +159,8 @@ export default function ReportingHub({
                     : "Read the weekly reports"
                   : canReview
                   ? "Review & approve monthly reports"
+                  : canManage
+                  ? "Read, correct or change the month of monthly reports"
                   : "Read the monthly reports"
               }
               onClick={() => setType(t)}
@@ -161,6 +176,9 @@ export default function ReportingHub({
         <MonthlyReviewClient
           readOnly={!canReview}
           canDelete={canDelete}
+          canManage={canManage}
+          viewerRole={viewerRole}
+          viewerId={viewerId}
           printBase={printBase}
           // The one bulk PDF: every report matching the filter, one per page.
           // MonthlyReviewClient appends the filters on screen.

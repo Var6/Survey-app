@@ -166,6 +166,9 @@ export default function WeeklyDashboard({
   const whose = (cm: string) =>
     ownerName ? cm.replace(/^Your /, `${ownerName}'s `).replace(/\byou\b/, ownerName) : cm;
   const own = (programme: string, cm: string) => (isCm ? whose(cm) : programme);
+  // A report passes its month ("in October 2026"); the live weekly page passes
+  // "week", which reads as "this week".
+  const period = periodLabel.startsWith("in ") ? periodLabel : `this ${periodLabel}`;
   const upTo = d.cumulativeUpTo ? `up to ${dayLabel(d.cumulativeUpTo)}` : "cumulative";
 
   return (
@@ -189,14 +192,14 @@ export default function WeeklyDashboard({
         <Ring
           value={d.settlementsCovered}
           max={d.totalSettlements}
-          label={own(`Settlements covered this ${periodLabel}`, `Settlements you covered this ${periodLabel}`)}
+          label={own(`Settlements covered ${period}`, `Settlements you covered ${period}`)}
           href={link("/communities")}
         />
         {!isCm && (
           <Ring
             value={d.mobiliserDeployment}
             max={d.totalMobilisers}
-            label={`Mobilisers active this ${periodLabel}`}
+            label={`Mobilisers active ${period}`}
             color="text-indigo-500"
             href={canSeeUsers ? link("/users") : undefined}
           />
@@ -214,7 +217,7 @@ export default function WeeklyDashboard({
       {/* Headline tiles */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         <StatTile
-          label={own(`Households surveyed this ${periodLabel}`, `Your households surveyed this ${periodLabel}`)}
+          label={own(`Households surveyed ${period}`, `Your households surveyed ${period}`)}
           value={d.householdsWeek}
           href={link(range ? `/surveys?status=complete&from=${range.from}&to=${range.to}` : "/surveys?status=complete")}
         />
@@ -287,7 +290,7 @@ export default function WeeklyDashboard({
           </p>
           <p className="mb-3 flex items-center gap-3 text-[11px] text-zinc-400">
             <span className="flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-sm bg-teal-600" /> this {periodLabel}
+              <span className="inline-block h-2 w-2 rounded-sm bg-teal-600" /> {period}
             </span>
             <span className="flex items-center gap-1">
               <span className="inline-block h-2 w-2 rounded-sm bg-teal-200 dark:bg-teal-900" />{" "}
@@ -345,7 +348,7 @@ export default function WeeklyDashboard({
           follow-up numbers, so older snapshots' totals for those are not shown. */}
       <CardLink href={canSeeUsers ? link("/reports") : undefined}>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-          {own("CM daily reports", "Your daily reports")} (this {periodLabel})
+          {own("CM daily reports", "Your daily reports")} ({period})
         </p>
         <div className="grid grid-cols-2 gap-2 text-center text-xs">
           <div>

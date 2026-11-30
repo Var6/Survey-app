@@ -25,6 +25,7 @@ const CATEGORIES: NotificationCategory[] = [
   "requisition_paid",
   "survey_deleted",
   "survey_restored",
+  "monthly_edited",
 ];
 
 /**

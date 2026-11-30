@@ -11,26 +11,37 @@ export const metadata = { title: "नई मासिक रिपोर्ट �
 export default async function CmNewMonthlyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; id?: string | string[] }>;
 }) {
   const user = await currentUser();
   if (!user) redirect("/login");
 
-  // ?month=YYYY-MM reopens a chosen month; otherwise the first month still open.
-  const { month } = await searchParams;
-  const initialMonth =
-    isMonthKey(month)
-      ? month
-      : await suggestOpenMonth(user._id!);
+  // ?id=<report id> reopens that exact report (the server checks it is the
+  // caller's own); ?month=YYYY-MM reopens a chosen month; otherwise the first
+  // month still open.
+  const { month, id } = await searchParams;
+  const reportDocId = typeof id === "string" && /^[a-f\d]{24}$/i.test(id) ? id : undefined;
+  const initialMonth = reportDocId
+    ? undefined
+    : isMonthKey(month)
+    ? month
+    : await suggestOpenMonth(user._id!);
 
   return (
     <div>
       <PageTitle
-        title="नई मासिक रिपोर्ट"
+        title={reportDocId ? "मासिक रिपोर्ट" : "नई मासिक रिपोर्ट"}
         subtitle={MONTHLY_VARIANTS.cm.subtitle}
         back={{ href: "/cm/monthly", label: "मेरी रिपोर्ट" }}
       />
-      <MonthlyReportForm variantKey="cm" basePath="/cm/monthly" initialMonth={initialMonth} />
+      {/* Keyed so a link to another report on this same page starts afresh. */}
+      <MonthlyReportForm
+        key={reportDocId ?? initialMonth}
+        variantKey="cm"
+        basePath="/cm/monthly"
+        initialMonth={initialMonth}
+        reportDocId={reportDocId}
+      />
     </div>
   );
 }

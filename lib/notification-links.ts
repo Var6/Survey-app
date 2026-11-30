@@ -24,6 +24,7 @@ export const NOTIFICATION_LABEL: Record<string, string> = {
   requisition_paid: "Request paid",
   survey_deleted: "Survey deleted",
   survey_restored: "Survey restored",
+  monthly_edited: "Monthly report corrected",
 };
 
 export function notificationHref(
@@ -57,7 +58,11 @@ export function notificationHref(
     case "deleted_survey":
       return ["/director", "/mis", "/pm"].includes(area) ? `${area}/surveys-deleted?open=${id}` : null;
     case "monthly":
-      return area === "/director" ? "/director/reports" : `${area}/monthly`;
+      // A report's own page when the notification is about one report (office
+      // corrections); reminders carry no id and open the list.
+      if (area === "/director") return "/director/reports";
+      if (!["/cm", "/pm", "/mis"].includes(area)) return null;
+      return id ? `${area}/monthly/${id}` : `${area}/monthly`;
     default:
       return null;
   }

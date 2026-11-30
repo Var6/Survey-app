@@ -1,5 +1,6 @@
 import { handleError, requireRoles } from "@/lib/api";
-import { monthlyReportsCol } from "@/lib/models";
+import { ObjectId } from "mongodb";
+import { monthlyReportsCol, usersCol } from "@/lib/models";
 import { buildMonthlyWorkbook } from "@/lib/export";
 import { buildMonthlyFilter } from "@/lib/monthly/query";
 
@@ -14,7 +15,17 @@ export async function GET(req: Request) {
 
     const col = await monthlyReportsCol();
     const docs = await col.find(filter).sort({ monthStart: -1 }).limit(1000).toArray();
-    const buf = await buildMonthlyWorkbook(docs);
+    // The Author column shows the author's current name, as the screens do.
+    const ids = [...new Set(docs.map((d) => String(d.programmeManagerId)))];
+    const authors = ids.length
+      ? await (await usersCol())
+          .find({ _id: { $in: ids.map((i) => new ObjectId(i)) } }, { projection: { name: 1 } })
+          .toArray()
+      : [];
+    const nameById = new Map(authors.map((u) => [String(u._id), u.name]));
+    const buf = await buildMonthlyWorkbook(
+      docs.map((d) => ({ ...d, pmName: nameById.get(String(d.programmeManagerId)) ?? d.pmName }))
+    );
     const date = new Date().toISOString().slice(0, 10);
     return new Response(new Uint8Array(buf), {
       status: 200,

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, formatDate } from "@/lib/client";
 import { labelText, isFieldVisible, type Field, type Option } from "@/lib/questionnaire";
 import {
   MONTHLY_VARIANTS,
+  variantForAuthorRole,
   type MonthlyVariantKey,
 } from "@/lib/monthly/variants";
 import {
@@ -17,7 +18,7 @@ import {
   recentMonths,
 } from "@/lib/monthly/month";
 import { MONTHLY_DEADLINE_DAY, daysUntilDeadline, deadlineLabel } from "@/lib/monthly/deadline";
-import type { SettlementStatus } from "@/lib/models";
+import type { Role, SettlementStatus } from "@/lib/models";
 import { Card, inputClass, labelClass, btnPrimary, btnGhost } from "@/components/ui";
 import WeeklyDashboard from "@/components/WeeklyDashboard";
 import SettlementControl from "@/components/SettlementControl";
@@ -38,7 +39,15 @@ interface Report {
   certification: Cert;
   directorComments: string | null;
   submittedAt?: string | null;
+  /** Legacy documents read as "programme_manager" (lib/serialize.ts). */
+  authorRole?: Role;
+  pmName?: string | null;
+  /** ISO string — sent back on an office correction so two saves never cross. */
+  updatedAt?: string;
 }
+
+/** What the form opens: a report by its document id, or the author's month. */
+type Target = { id: string } | { month: string };
 
 function optLabel(o: Option) {
   return o.hi && o.hi.trim() ? o.hi : o.en;
@@ -55,9 +64,14 @@ export default function MonthlyReportForm({
   variantKey = "pm",
   basePath,
   initialMonth,
+  reportDocId,
+  mode = "author",
+  onSaved,
+  onCancel,
 }: {
   /** Which monthly report this is — picks the questions, certification and
-   *  submit rules. Defaults to the Programme Manager's report. */
+   *  submit rules. Defaults to the Programme Manager's report. In office mode
+   *  the loaded report's own author role decides instead. */
   variantKey?: MonthlyVariantKey;
   /** The author's list page, e.g. "/cm/monthly". When set the form is the
    *  "new report" step of that list: a back link, a notice (not a locked
@@ -66,12 +80,38 @@ export default function MonthlyReportForm({
   basePath?: string;
   /** Month to open on, "YYYY-MM". Defaults to the month that just finished. */
   initialMonth?: string;
+  /** Open this exact report (its document id) instead of looking the month
+   *  up — a report saved under an older id is reachable only this way. */
+  reportDocId?: string;
+  /** "office" = MIS or the Director correcting someone else's filed report:
+   *  loads it read-only by id, saves through the office PATCH with the
+   *  report's updatedAt, never submits, and has no month picker. */
+  mode?: "author" | "office";
+  /** Office mode: called with the saved report. */
+  onSaved?: (report: Report) => void;
+  /** Office mode: leave without saving. */
+  onCancel?: () => void;
 }) {
-  const variant = MONTHLY_VARIANTS[variantKey];
-  const hi = variant.lang === "hi";
+  const office = mode === "office";
   const router = useRouter();
-  const [month, setMonth] = useState<string>(initialMonth ?? defaultReportMonth());
+  const [target, setTarget] = useState<Target>(() =>
+    reportDocId ? { id: reportDocId } : { month: initialMonth ?? defaultReportMonth() }
+  );
   const [report, setReport] = useState<Report | null>(null);
+  // The version of the report last loaded or saved — sent with every save and
+  // submit so a stale tab cannot overwrite an office correction.
+  const latestVersion = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    latestVersion.current = report?.updatedAt;
+  }, [report]);
+  // Office mode corrects whoever wrote the report, so its questions follow
+  // the report; the office reads the form's own words in English.
+  const variant =
+    office && report ? variantForAuthorRole(report.authorRole) : MONTHLY_VARIANTS[variantKey];
+  const hi = variant.lang === "hi" && !office;
+  // The author's other open (draft or returned) reports, for the "already
+  // submitted" notice — so a report saved under another month is one tap away.
+  const [otherOpen, setOtherOpen] = useState<{ id: string; monthStart: string; status: string }[]>([]);
   const [values, setValues] = useState<Values>({});
   const [settlements, setSettlements] = useState<SettlementStatus[]>([]);
   const [cert, setCert] = useState<Cert>({});
@@ -86,10 +126,14 @@ export default function MonthlyReportForm({
     setLoading(true);
     setMsg(null);
     setIssues([]);
-    apiFetch<{ report: Report }>("/api/monthly", {
-      method: "POST",
-      body: JSON.stringify({ month }),
-    })
+    const req =
+      office && "id" in target
+        ? apiFetch<{ report: Report }>(`/api/monthly/${target.id}`)
+        : apiFetch<{ report: Report }>("/api/monthly", {
+            method: "POST",
+            body: JSON.stringify(target),
+          });
+    req
       .then(({ report }) => {
         if (!alive) return;
         setReport(report);
@@ -109,9 +153,43 @@ export default function MonthlyReportForm({
     return () => {
       alive = false;
     };
-  }, [month]);
+  }, [target, office]);
 
-  const editable = report?.status === "draft" || report?.status === "returned";
+  // Office corrections are for filed reports (submitted or approved); a draft
+  // or a returned report is still the author's turn.
+  const editable = office
+    ? report?.status === "submitted" || report?.status === "approved"
+    : report?.status === "draft" || report?.status === "returned";
+  const filedNotice = !!basePath && !office && !!report && !editable;
+
+  const filedMonth = report ? monthKey(new Date(report.monthStart)) : "";
+  useEffect(() => {
+    if (!filedNotice) return;
+    let alive = true;
+    apiFetch<{ reports: { id: string; monthStart: string; status: string; data?: Record<string, unknown> }[] }>("/api/monthly?mine=1")
+      .then(({ reports }) => {
+        if (!alive) return;
+        const hasAnswers = (d?: Record<string, unknown>) =>
+          !!d && Object.values(d).some((v) => v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
+        setOtherOpen(
+          reports
+            .filter((r) => r.id !== report?.id)
+            // A report sent back always needs the author. A draft only when it
+            // is for another month and has answers — an empty draft, or one
+            // left behind in the month already filed, is not unfinished work.
+            .filter(
+              (r) =>
+                r.status === "returned" ||
+                (r.status === "draft" && monthKey(new Date(r.monthStart)) !== filedMonth && hasAnswers(r.data))
+            )
+            .sort((a, b) => new Date(b.monthStart).getTime() - new Date(a.monthStart).getTime())
+        );
+      })
+      .catch(() => alive && setOtherOpen([]));
+    return () => {
+      alive = false;
+    };
+  }, [filedNotice, report?.id, filedMonth]);
   const setValue = (n: string, v: unknown) => setValues((s) => ({ ...s, [n]: v }));
   const caseStats =
     (report?.dashboard as { caseStats?: unknown } | null)?.caseStats as
@@ -123,11 +201,38 @@ export default function MonthlyReportForm({
     setErr(null);
     setMsg(null);
     setSaving(true);
+    if (office) {
+      // Only the answers and the settlement table: the author's declaration
+      // stays theirs. expectedUpdatedAt makes the server refuse (409) a save
+      // over someone else's newer one.
+      try {
+        const { report: saved } = await apiFetch<{ report: Report }>(`/api/monthly/${report.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            expectedUpdatedAt: report.updatedAt,
+            data: values,
+            ...(variant.hasSettlementControl ? { settlements } : {}),
+          }),
+        });
+        setReport(saved);
+        setMsg("Corrections saved — the author will be told");
+        onSaved?.(saved);
+        return true;
+      } catch (e) {
+        setErr((e as Error).message);
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    }
     try {
-      await apiFetch(`/api/monthly/${report.id}`, {
+      // Sends the version on screen: the server refuses (409) to save over a
+      // report the office corrected or moved to another month meanwhile.
+      const r = await apiFetch<{ report: Report }>(`/api/monthly/${report.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ data: values, settlements, certification: cert }),
+        body: JSON.stringify({ data: values, settlements, certification: cert, expectedUpdatedAt: latestVersion.current }),
       });
+      latestVersion.current = r.report.updatedAt;
       setMsg("Draft saved");
       return true;
     } catch (e) {
@@ -153,7 +258,11 @@ export default function MonthlyReportForm({
     setErr(null);
     const ok = await save();
     if (!ok) return;
-    const res = await fetch(`/api/monthly/${report.id}/submit`, { method: "POST" });
+    const res = await fetch(`/api/monthly/${report.id}/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedUpdatedAt: latestVersion.current }),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (Array.isArray(data.issues)) setIssues(data.issues);
@@ -285,8 +394,18 @@ export default function MonthlyReportForm({
     );
   }
 
+  // The month the picker shows: the open report's own month once loaded (it
+  // may have been opened by id), else the month asked for.
+  const pickerMonth = report
+    ? monthKey(new Date(report.monthStart))
+    : "month" in target
+    ? target.month
+    : defaultReportMonth();
+
   // Kept on the error screen too, so a refused month is not a dead end.
-  const picker = (
+  // Office corrections never move a report between months (that is the
+  // separate "Change month of work" control), so they get no picker.
+  const picker = office ? null : (
     <div className="flex items-center gap-2">
       <label htmlFor="report-month" className="text-xs text-zinc-500">
         {hi ? "किस महीने के काम की रिपोर्ट?" : "Which month's work?"}
@@ -294,10 +413,10 @@ export default function MonthlyReportForm({
       <select
         id="report-month"
         className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        value={month}
-        onChange={(e) => setMonth(e.target.value)}
+        value={pickerMonth}
+        onChange={(e) => setTarget({ month: e.target.value })}
       >
-        {[...new Set([month, ...recentMonths(6)])]
+        {[...new Set([pickerMonth, ...recentMonths(6)])]
           .sort()
           .reverse()
           .map((m) => (
@@ -325,6 +444,11 @@ export default function MonthlyReportForm({
             {err || (hi ? "रिपोर्ट नहीं खुल सकी।" : "Could not open the report.")}
           </p>
           {picker}
+          {office && onCancel && (
+            <button className={btnGhost} onClick={onCancel}>
+              ← Back
+            </button>
+          )}
         </div>
       </>
     );
@@ -348,6 +472,7 @@ export default function MonthlyReportForm({
           </p>
         )}
         <p className="text-xs text-zinc-500">
+          {office && report.pmName ? `${report.pmName} · ` : ""}
           {report.reportId}
           {report.submittedAt ? ` · ${hi ? "जमा" : "submitted"} ${formatDate(report.submittedAt)}` : ""}
         </p>
@@ -358,14 +483,15 @@ export default function MonthlyReportForm({
           {report.status}
         </span>
       </div>
-      <DeadlineNote month={month} hi={hi} open={report.status === "draft" || report.status === "returned"} />
+      {/* The deadline of the report on screen — never the picker's month. */}
+      <DeadlineNote month={reportMonth} hi={hi} open={report.status === "draft" || report.status === "returned"} />
     </div>
   );
 
   // On the "new report" step a filed month is a dead end: say so and point at
   // the read-only view rather than render every field locked. The month
   // picker stays so they can move on to a month that is still open.
-  if (basePath && !editable) {
+  if (filedNotice) {
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         {backLink}
@@ -390,6 +516,25 @@ export default function MonthlyReportForm({
                 : "Pick another month above to start a new one."}
             </span>
           </p>
+          {otherOpen.length > 0 && (
+            <ul className="mt-2 space-y-0.5 border-t border-teal-200 pt-2 dark:border-teal-900">
+              {otherOpen.map((o) => {
+                const m = monthKey(new Date(o.monthStart));
+                return (
+                  <li key={o.id}>
+                    <Link
+                      href={`${basePath}/new?id=${o.id}`}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      {hi
+                        ? `${monthLabel(m, "hi")} के काम की रिपोर्ट ${o.status === "returned" ? "(वापस आई)" : "(ड्राफ्ट)"} — जारी रखें`
+                        : `Continue the report for the work of ${monthLabel(m)} (${o.status})`}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       </div>
     );
@@ -399,6 +544,19 @@ export default function MonthlyReportForm({
     <div className="mx-auto max-w-3xl space-y-5">
       {backLink}
       {header}
+
+      {office && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <p className="font-semibold">
+            You are correcting {report.pmName || "the author"}&apos;s report — the author will be told
+          </p>
+          <p className="mt-0.5 text-xs">
+            {editable
+              ? `It stays ${report.status}. Your name, the time and the questions you changed go into the report's history.`
+              : `This report is ${report.status}, so it is still the author's turn — it can be corrected here once it is submitted.`}
+          </p>
+        </div>
+      )}
 
       {report.status === "returned" && report.directorComments && (
         <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
@@ -415,8 +573,10 @@ export default function MonthlyReportForm({
         <WeeklyDashboard
           // @ts-expect-error dashboard is a loose shape
           dashboard={report.dashboard}
-          periodLabel="month"
-          scope={variantKey === "cm" ? "cm" : "programme"}
+          periodLabel={`in ${monthLabel(reportMonth)}`}
+          // In office mode the variant comes from the report, not the page.
+          scope={variant.key === "cm" ? "cm" : "programme"}
+          ownerName={office ? report.pmName || "This mobiliser" : undefined}
         />
       </div>
 
@@ -466,7 +626,7 @@ export default function MonthlyReportForm({
             <input
               type="checkbox"
               className="mt-1"
-              disabled={!editable}
+              disabled={!editable || office}
               checked={!!cert[c.key]}
               onChange={(e) => setCert((s) => ({ ...s, [c.key]: e.target.checked }))}
             />
@@ -480,7 +640,7 @@ export default function MonthlyReportForm({
           <textarea
             className={inputClass}
             rows={2}
-            readOnly={!editable}
+            readOnly={!editable || office}
             value={(cert.final_comment as string) || ""}
             onChange={(e) => setCert((s) => ({ ...s, final_comment: e.target.value }))}
           />
@@ -502,7 +662,20 @@ export default function MonthlyReportForm({
       {msg && <p className="text-sm text-teal-700 dark:text-teal-400">{msg}</p>}
       {err && issues.length === 0 && <p className="text-sm text-red-600">{err}</p>}
 
-      {editable && (
+      {office ? (
+        <div className="flex gap-2 pt-2">
+          {editable && (
+            <button className={btnPrimary} onClick={save} disabled={saving}>
+              {saving ? "Saving…" : "Save corrections"}
+            </button>
+          )}
+          {onCancel && (
+            <button className={btnGhost} onClick={onCancel} disabled={saving}>
+              {editable ? "Cancel" : "← Back"}
+            </button>
+          )}
+        </div>
+      ) : editable && (
         <div className="flex gap-2 pt-2">
           <button className={btnGhost} onClick={save} disabled={saving}>
             {saving ? (hi ? "सेव हो रहा है…" : "Saving…") : hi ? "ड्राफ्ट सेव करें" : "Save draft"}

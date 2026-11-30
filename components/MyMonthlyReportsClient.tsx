@@ -9,9 +9,10 @@ import { daysUntilDeadline, deadlineLabel } from "@/lib/monthly/deadline";
 import { MONTHLY_VARIANTS, type MonthlyVariantKey } from "@/lib/monthly/variants";
 import { Card, Empty, btnPrimary, btnGhost } from "@/components/ui";
 
-/* The author's own monthly reports: one card per month, newest first. New
-   reports and continuing a draft go through basePath + "/new"; submitted ones
-   open read-only at basePath + "/<id>". */
+/* The author's own monthly reports: one card per month of WORK, newest first.
+   New reports go through basePath + "/new"; continuing a draft opens that
+   exact report at basePath + "/new?id=<id>"; submitted ones open read-only at
+   basePath + "/<id>". */
 
 type Status = "draft" | "submitted" | "returned" | "approved";
 
@@ -25,6 +26,9 @@ interface Row {
   reviewedAt: string | null;
   directorComments: string | null;
   late?: boolean;
+  /** Set when MIS or the Director corrected the report (lib/serialize.ts). */
+  lastEditedAt?: string | null;
+  lastEditedByName?: string | null;
 }
 
 // Same palette as the reviewer's list so a status looks identical everywhere.
@@ -125,8 +129,11 @@ function MyMonthlyReportsList({ basePath, variantKey }: Props) {
               <Card key={r.id}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
+                    {/* Named for the month of WORK; the filing date stays on the line below. */}
                     <p className="font-bold text-zinc-900 dark:text-zinc-50">
-                      {monthLabel(month)}
+                      {hi
+                        ? `${monthLabel(month, "hi")} के काम की रिपोर्ट / Work of ${monthLabel(month)}`
+                        : `Work of ${monthLabel(month)}`}
                     </p>
                     <p className="text-xs text-zinc-500">
                       {r.reportId}
@@ -162,6 +169,13 @@ function MyMonthlyReportsList({ basePath, variantKey }: Props) {
                   </p>
                 )}
 
+                {r.lastEditedAt && (
+                  <p className="mt-2 text-xs text-zinc-500">
+                    {hi ? "ऑफ़िस द्वारा सुधारी गई / Corrected by office" : "Corrected by office"}
+                    {r.lastEditedByName ? ` (${r.lastEditedByName})` : ""} · {formatDate(r.lastEditedAt)}
+                  </p>
+                )}
+
                 {r.status === "returned" && (
                   <p className="mt-2 whitespace-pre-wrap rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
                     <span className="font-semibold">{hi ? "सुधार हेतु वापस: " : "Returned: "}</span>
@@ -172,7 +186,7 @@ function MyMonthlyReportsList({ basePath, variantKey }: Props) {
 
                 <div className="mt-3 flex flex-wrap gap-2">
                   {editable ? (
-                    <Link href={`${basePath}/new?month=${month}`} className={btnPrimary}>
+                    <Link href={`${basePath}/new?id=${r.id}`} className={btnPrimary}>
                       {hi ? "जारी रखें" : "Continue"}
                     </Link>
                   ) : (

@@ -9,7 +9,7 @@ import { monthOf, computeMonthlyDashboard } from "@/lib/monthly/dashboard";
 
 export const runtime = "nodejs";
 
-export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireRoles("programme_manager", "cm", "mis");
     const { id } = await ctx.params;
@@ -23,6 +23,13 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     const col = await monthlyReportsCol();
     const doc = await col.findOne({ _id });
     if (!doc) return json({ error: "Report not found" }, 404);
+    // The form sends the version it shows; a report corrected or moved to
+    // another month by the office meanwhile must not be submitted from a stale tab.
+    const sent = (await req.json().catch(() => null)) as { expectedUpdatedAt?: unknown } | null;
+    const expected = sent && typeof sent.expectedUpdatedAt === "string" ? sent.expectedUpdatedAt : null;
+    if (expected && new Date(expected).getTime() !== new Date(doc.updatedAt).getTime()) {
+      return json({ error: "This report was changed meanwhile (perhaps corrected by the office) — reload it." }, 409);
+    }
 
     const author = doc.authorRole || "programme_manager";
     if (author !== user.role) return json({ error: "Forbidden" }, 403);
@@ -86,8 +93,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       monthEnd,
       doc.authorRole === "cm" ? { mobiliserId: doc.programmeManagerId } : undefined
     );
-    await col.updateOne(
-      { _id },
+    const res = await col.updateOne(
+      { _id, updatedAt: doc.updatedAt },
       {
         $set: {
           status: "submitted",
@@ -99,6 +106,9 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
         },
       }
     );
+    if (!res.matchedCount) {
+      return json({ error: "This report was changed meanwhile (perhaps corrected by the office) — reload it." }, 409);
+    }
     const updated = await col.findOne({ _id });
     return json({ report: publicMonthlyReport(updated!, { pmName: user.name }) });
   } catch (e) {

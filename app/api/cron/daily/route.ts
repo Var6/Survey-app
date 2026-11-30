@@ -3,12 +3,12 @@ import { campsCol, monthlyReportsCol, usersCol } from "@/lib/models";
 import { notifyUsers } from "@/lib/notifications";
 import { syncCampToCalendar, gcalConfigured } from "@/lib/gcal";
 import {
-  MONTHLY_DEADLINE_DAY,
   REMINDER_DAYS_BEFORE,
   daysUntilDeadline,
   deadlineLabel,
   reportingMonthNow,
 } from "@/lib/monthly/deadline";
+import { monthLabel } from "@/lib/monthly/month";
 import { istToday } from "@/lib/time";
 
 export const runtime = "nodejs";
@@ -64,7 +64,8 @@ export async function GET(req: Request) {
           left === 0
             ? "Monthly report is due today"
             : `Monthly report due in ${left} day${left === 1 ? "" : "s"}`,
-        body: `Your report for ${month} is due by the ${MONTHLY_DEADLINE_DAY}th (${when}). Open Monthly reports to submit it.`,
+        // Name the month of WORK, so nobody files October's work under November.
+        body: `Your report for the work of ${monthLabel(month)} is due by ${when}. Open Monthly reports to submit it.`,
         relatedType: "monthly",
         dedupeKey: `report_reminder:${month}:${left}`,
       });

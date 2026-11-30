@@ -366,6 +366,29 @@ export interface MonthlyReportDoc {
   /** Set on submit: was it filed after the monthly deadline? (lib/monthly/deadline.ts) */
   late?: boolean;
   deadlineAt?: Date;
+  /** Last office correction (lib/monthly/office-change.ts) — staff names only. */
+  lastEditedAt?: Date;
+  lastEditedBy?: { id?: ObjectId; name: string; role: Role };
+  /** Number of office corrections (answer edits and month changes). */
+  editCount?: number;
+  /** Every office correction, oldest first. `fields` holds answer KEYS, never values. */
+  history?: {
+    at: Date;
+    byId?: ObjectId;
+    by: string;
+    role: Role;
+    action: "edited" | "month_changed";
+    note: string;
+    fields?: string[];
+    /** Month changes only: where the report was before, and why it moved. */
+    fromReportId?: string;
+    toReportId?: string;
+    fromMonth?: string;
+    toMonth?: string;
+    reason?: string;
+    /** An empty draft in the target month that was removed to make room. */
+    removedDraft?: string;
+  }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -439,7 +462,8 @@ export type NotificationCategory =
   | "requisition_decided"
   | "requisition_paid"
   | "survey_deleted"
-  | "survey_restored";
+  | "survey_restored"
+  | "monthly_edited";
 
 export interface NotificationDoc {
   _id?: ObjectId;

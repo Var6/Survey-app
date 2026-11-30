@@ -23,10 +23,25 @@ import {
   isRepeat,
   type Field,
 } from "./questionnaire";
+import { monthKey, monthLabel } from "./monthly/month";
+import { deadlineLabel } from "./monthly/deadline";
 
 function fmtDate(d: Date | undefined): string {
   return d ? d.toISOString().slice(0, 19).replace("T", " ") : "";
 }
+
+/** "2026-11-04 17:13:05" on the India clock (monthly sheet). */
+function fmtDateIst(d: Date | undefined): string {
+  if (!d) return "";
+  return new Date(new Date(d).getTime() + 330 * 60_000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+const MONTHLY_AUTHOR_ROLE: Record<string, string> = {
+  cm: "Community Mobiliser",
+  mis: "MIS",
+  programme_manager: "Programme Manager",
+  director: "Director",
+};
 
 /** Finance workbook: a Statement sheet (ledger) + an Expenses sheet. */
 export async function buildFinanceWorkbook(
@@ -450,31 +465,49 @@ export async function buildBudgetWorkbook(doc: BudgetDoc): Promise<Buffer> {
   return Buffer.from(buf as ArrayBuffer);
 }
 
-/** PM monthly reports — narrative data flattened to columns. */
+/** Monthly reports (all authors) — narrative data flattened to columns. */
 export async function buildMonthlyWorkbook(docs: MonthlyReportDoc[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Janman Survey";
   const ws = wb.addWorksheet("Monthly reports");
   const dataKeys = [...new Set(docs.flatMap((d) => Object.keys(d.data || {})))];
   ws.columns = [
-    { header: "Report ID", key: "reportId", width: 16 },
-    { header: "Programme Manager", key: "pm", width: 22 },
+    { header: "Report ID", key: "reportId", width: 18 },
+    { header: "Month of work", key: "monthOfWork", width: 16 },
+    { header: "Author", key: "author", width: 22 },
+    { header: "Author role", key: "authorRole", width: 20 },
     { header: "Month start", key: "start", width: 13 },
     { header: "Month end", key: "end", width: 13 },
     { header: "Status", key: "status", width: 12 },
-    { header: "Submitted at", key: "submitted", width: 20 },
+    { header: "Submitted at (IST)", key: "submitted", width: 20 },
+    { header: "Deadline", key: "deadline", width: 16 },
+    { header: "Late", key: "late", width: 8 },
+    { header: "Last edited by", key: "editedBy", width: 22 },
+    { header: "Last edited on (IST)", key: "editedOn", width: 20 },
     { header: "Director comments", key: "comments", width: 40 },
     ...dataKeys.map((k) => ({ header: k, key: `d_${k}`, width: 32 })),
   ];
   ws.getRow(1).font = { bold: true };
   for (const doc of docs) {
+    const month = monthKey(doc.monthStart);
+    const authorRole = doc.authorRole ?? "programme_manager";
     const row: Record<string, unknown> = {
       reportId: doc.reportId,
-      pm: doc.pmName || "",
+      monthOfWork: monthLabel(month),
+      author: doc.pmName || "",
+      authorRole: MONTHLY_AUTHOR_ROLE[authorRole] ?? authorRole,
+      // Month bounds are stored as UTC days, so the UTC date is the right one.
       start: doc.monthStart.toISOString().slice(0, 10),
       end: doc.monthEnd.toISOString().slice(0, 10),
       status: doc.status,
-      submitted: fmtDate(doc.submittedAt),
+      submitted: fmtDateIst(doc.submittedAt),
+      // Reports filed before the deadline rule have none stored.
+      deadline: doc.deadlineAt ? deadlineLabel(month) : "",
+      late: doc.deadlineAt || doc.late !== undefined ? (doc.late ? "Yes" : "No") : "",
+      editedBy: doc.lastEditedBy
+        ? `${doc.lastEditedBy.name} (${MONTHLY_AUTHOR_ROLE[doc.lastEditedBy.role] ?? doc.lastEditedBy.role})`
+        : "",
+      editedOn: fmtDateIst(doc.lastEditedAt),
       comments: doc.directorComments || "",
     };
     for (const k of dataKeys) row[`d_${k}`] = flatCell((doc.data || {})[k]);

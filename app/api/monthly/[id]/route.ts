@@ -9,6 +9,8 @@ import {
 } from "@/lib/models";
 import { publicMonthlyReport } from "@/lib/serialize";
 import { monthOf, computeMonthlyDashboard } from "@/lib/monthly/dashboard";
+import { canOfficeEdit } from "@/lib/monthly/access";
+import { officeEditReport, OfficeChangeError } from "@/lib/monthly/office-change";
 
 export const runtime = "nodejs";
 
@@ -82,9 +84,16 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   }
 }
 
+/**
+ * Save a report. The author saves their own draft or returned report as
+ * before. MIS and the Director may also correct someone else's submitted or
+ * approved report (the office branch, rule in lib/monthly/access.ts): only
+ * the answers change, it needs the updatedAt the editor opened, and it leaves
+ * a history line, an audit entry and a notification to the author.
+ */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireRoles("programme_manager", "cm", "mis");
+    const user = await requireRoles("programme_manager", "cm", "mis", "director");
     const { id } = await ctx.params;
     const _id = oid(id);
     if (!_id) return json({ error: "Invalid id" }, 400);
@@ -92,7 +101,36 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const col = await monthlyReportsCol();
     const doc = await col.findOne({ _id });
     if (!doc) return json({ error: "Report not found" }, 404);
-    if (!canEdit(user, doc)) return json({ error: "Forbidden" }, 403);
+
+    if (!canEdit(user, doc)) {
+      const officeRole = user.role === "mis" || user.role === "director";
+      // Who may correct is checked here; the status (submitted/approved) is
+      // checked in officeEditReport, which explains a draft/returned refusal.
+      if (!officeRole || !canOfficeEdit(user.role, doc.authorRole, isOwner(user, doc), "submitted")) {
+        return json({ error: "Forbidden" }, 403);
+      }
+      // Office correction. The author's certification and the frozen
+      // dashboard numbers are theirs, so `certification` and `refresh` are ignored.
+      const body = await readJson<{
+        expectedUpdatedAt?: string;
+        data?: Record<string, unknown>;
+        settlements?: SettlementStatus[];
+      }>(req);
+      if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
+      try {
+        const updated = await officeEditReport(user, doc, body);
+        const author = await (await usersCol()).findOne(
+          { _id: doc.programmeManagerId },
+          { projection: { name: 1 } }
+        );
+        return json({ report: publicMonthlyReport(updated, { pmName: author?.name }) });
+      } catch (e) {
+        if (e instanceof OfficeChangeError) {
+          return json({ error: e.message, ...(e.issues ? { issues: e.issues } : {}) }, e.status);
+        }
+        throw e;
+      }
+    }
     if (doc.status !== "draft" && doc.status !== "returned") {
       return json({ error: "This report is locked (already submitted)." }, 409);
     }
@@ -102,7 +140,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       settlements?: SettlementStatus[];
       certification?: Record<string, boolean | string>;
       refresh?: boolean;
+      /** When the form sends it: refuse to save over a newer version (an office correction or month change). */
+      expectedUpdatedAt?: string;
     }>(req);
+    if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
+    if (body.expectedUpdatedAt && new Date(body.expectedUpdatedAt).getTime() !== new Date(doc.updatedAt).getTime()) {
+      return json({ error: "This report was changed meanwhile (perhaps corrected by the office) — reload it." }, 409);
+    }
 
     const set: Record<string, unknown> = { updatedAt: new Date() };
     if (body.data && typeof body.data === "object") set.data = body.data;
@@ -120,7 +164,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       );
     }
 
-    await col.updateOne({ _id }, { $set: set });
+    const res = await col.updateOne({ _id, updatedAt: doc.updatedAt }, { $set: set });
+    if (!res.matchedCount) {
+      return json({ error: "This report was changed meanwhile (perhaps corrected by the office) — reload it." }, 409);
+    }
     const updated = await col.findOne({ _id });
     return json({ report: publicMonthlyReport(updated!, { pmName: user.name }) });
   } catch (e) {

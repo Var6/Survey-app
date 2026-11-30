@@ -29,13 +29,15 @@ export default async function CmMonthlyReportPage({
   if (!loaded) notFound();
 
   const { doc, authorName } = loaded;
+  // Named for the month of WORK (filed in the month after), not the filing month.
+  const month = monthKey(doc.monthStart);
 
   return (
     <div>
       <div className="print:hidden">
         <PageTitle
-          title={`${monthLabel(monthKey(doc.monthStart))} · ${STATUS_LABEL[doc.status]}`}
-          subtitle={doc.reportId}
+          title={`${monthLabel(month, "hi")} के काम की रिपोर्ट · ${STATUS_LABEL[doc.status]}`}
+          subtitle={`Work of ${monthLabel(month)} · ${doc.reportId}`}
           back={{ href: "/cm/monthly", label: "मेरी रिपोर्ट" }}
           action={<PrintButton />}
         />

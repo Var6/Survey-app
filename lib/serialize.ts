@@ -192,7 +192,22 @@ export function publicMonthlyReport(
     late: m.late ?? false,
     deadlineAt: m.deadlineAt ?? null,
     createdAt: m.createdAt,
-    updatedAt: m.updatedAt,
+    /** ISO string — sent back as expectedUpdatedAt by office edits and month changes. */
+    updatedAt: new Date(m.updatedAt ?? m.createdAt ?? 0).toISOString(),
+    /** Last office correction (MIS / Director) — staff names only. */
+    lastEditedAt: m.lastEditedAt ?? null,
+    lastEditedByName: m.lastEditedBy?.name ?? null,
+    lastEditedByRole: m.lastEditedBy?.role ?? null,
+    editCount: m.editCount ?? 0,
+    /** Office corrections, oldest first. `fields` are answer keys, never values. */
+    history: (m.history ?? []).map((h) => ({
+      at: h.at,
+      by: h.by,
+      role: h.role,
+      action: h.action,
+      note: h.note,
+      ...(h.fields ? { fields: h.fields } : {}),
+    })),
   };
 }
 

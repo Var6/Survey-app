@@ -25,13 +25,27 @@ function display(field: Field, val: unknown): string | null {
   return String(val);
 }
 
+/** A stored month boundary as its UTC date — month starts and ends are UTC-midnight based. */
 const d10 = (d: Date | string | undefined) =>
   d ? new Date(d).toISOString().slice(0, 10) : "—";
+
+/** When something happened, as a date on the India calendar (a 1 am IST
+ *  submission on the 1st is still the 1st, not the previous day). */
+const istDate = (d: Date | string | null | undefined) =>
+  d
+    ? new Date(d).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "Asia/Kolkata",
+      })
+    : "—";
 
 const ROLE_LABEL: Record<string, string> = {
   programme_manager: "Programme Manager",
   cm: "Community Mobiliser",
   mis: "Supervisor cum MIS Assistant",
+  director: "Director",
 };
 
 const SETTLEMENT_CLS: Record<string, string> = {
@@ -47,6 +61,8 @@ export default function MonthlyReportPrint({
   report: MonthlyReportDoc;
   authorName?: string;
 }) {
+  // Last office correction (MIS or Director), if any — staff name and role only.
+  const editedBy = report.lastEditedBy;
   const variant = variantForAuthorRole(report.authorRole);
   const data = report.data || {};
   const cert = report.certification || {};
@@ -75,7 +91,7 @@ export default function MonthlyReportPrint({
             <dd className="font-semibold">{authorName || report.pmName || "—"}</dd>
           </div>
           <div>
-            <dt className="text-[10px] uppercase tracking-wide text-zinc-500">Month</dt>
+            <dt className="text-[10px] uppercase tracking-wide text-zinc-500">Month of work</dt>
             <dd className="font-semibold">
               {monthLabel(month)}
               {report.authorRole === "cm" && (
@@ -92,10 +108,17 @@ export default function MonthlyReportPrint({
           </div>
         </div>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Report for {monthLabel(month)} ·{" "}
-          {report.submittedAt ? `submitted ${d10(report.submittedAt)}` : "not submitted yet"}
-          {report.reviewedAt ? ` · Reviewed ${d10(report.reviewedAt)}` : ""}
+          Report for the work of {monthLabel(month)} ·{" "}
+          {report.submittedAt ? `submitted ${istDate(report.submittedAt)}` : "not submitted yet"}
+          {report.reviewedAt ? ` · Reviewed ${istDate(report.reviewedAt)}` : ""}
         </p>
+        {report.lastEditedAt && (
+          <p className="text-[11px] text-zinc-500">
+            Edited by {editedBy?.name || "the office"}
+            {editedBy?.role ? ` (${ROLE_LABEL[editedBy.role] ?? editedBy.role})` : ""} on{" "}
+            {istDate(report.lastEditedAt)}
+          </p>
+        )}
       </header>
 
       {/* Settlement traffic light (Programme Manager only) */}

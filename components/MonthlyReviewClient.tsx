@@ -5,11 +5,14 @@ import { apiFetch } from "@/lib/client";
 import { labelText, type Field } from "@/lib/questionnaire";
 import { variantForAuthorRole } from "@/lib/monthly/variants";
 import { isFileableMonth, monthKey, monthLabel } from "@/lib/monthly/month";
-import { istParts } from "@/lib/time";
-import type { Role } from "@/lib/models";
+import { canChangeMonth, canOfficeEdit } from "@/lib/monthly/access";
+import { istDateTimeLabel, istParts } from "@/lib/time";
+import type { Role, WeeklyStatus } from "@/lib/models";
 import type { SettlementStatus } from "@/lib/models";
 import { Card, Empty, inputClass, labelClass, btnPrimary, btnGhost } from "@/components/ui";
 import WeeklyDashboard from "@/components/WeeklyDashboard";
+import MonthlyReportForm from "@/components/MonthlyReportForm";
+import MonthlyChangeMonth from "@/components/MonthlyChangeMonth";
 import SettlementControl from "@/components/SettlementControl";
 import CaseStatsTable from "@/components/CaseStatsTable";
 
@@ -28,7 +31,33 @@ interface Report {
   directorComments: string | null;
   authorRole?: Role;
   late?: boolean;
+  /** ISO string; sent back with an office change so two saves never cross. */
+  updatedAt?: string;
+  lastEditedAt?: string | null;
+  lastEditedByName?: string | null;
+  lastEditedByRole?: Role | null;
+  editCount?: number;
+  history?: HistoryEntry[];
 }
+
+/** One office change to a report (lib/serialize.ts publicMonthlyReport). */
+interface HistoryEntry {
+  at: string;
+  by: string;
+  role: Role | string;
+  action: "edited" | "month_changed";
+  note?: string | null;
+  /** Question keys changed — never the answers themselves. */
+  fields?: string[];
+}
+
+const ROLE_NAME: Record<string, string> = {
+  director: "Director",
+  mis: "MIS",
+  programme_manager: "Programme Manager",
+  cm: "CM",
+  accountant: "Accountant",
+};
 
 function optLabel(field: Field, code: string) {
   const op = field.options?.find((o) => o.code === code);
@@ -58,6 +87,9 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
 
 /** The month a report covers, read in UTC so an IST browser never shows the next month. */
 const reportMonth = (monthStart: string) => monthLabel(monthKey(new Date(monthStart)));
+
+/** "Work of October 2026" — a report is named for the month of work, not the month it was filed. */
+const workOf = (monthStart: string) => `Work of ${reportMonth(monthStart)}`;
 
 /** The last two years of months, newest first — the filter can look at any month, filed or not. */
 function filterMonths(n = 24): string[] {
@@ -89,7 +121,19 @@ export default function MonthlyReviewClient({
   authorRole,
   bulkPdfHref,
   canDelete = false,
+  canManage = false,
+  viewerRole,
+  viewerId,
 }: {
+  /**
+   * MIS and Director: correct a filed report and change its month of work.
+   * Each button still checks lib/monthly/access.ts for the report on screen
+   * (nobody corrects their own report this way); the server checks again.
+   */
+  canManage?: boolean;
+  /** The signed-in user's role and id, from the server page — never guessed here. */
+  viewerRole?: Role;
+  viewerId?: string;
   /** Show only the reports written by this role. */
   authorRole?: string;
   /** Show Delete on each report. The delete route is Director-only. */
@@ -109,7 +153,10 @@ export default function MonthlyReviewClient({
   scope?: "review";
 } = {}) {
   const [rows, setRows] = useState<Report[]>([]);
-  const [status, setStatus] = useState("submitted");
+  // Reviewers start on what waits for them; MIS/Director correcting reports
+  // start on everything filed (the reports needing a fix are often approved).
+  const defaultStatus = canManage ? "filed" : "submitted";
+  const [status, setStatus] = useState(defaultStatus);
   const [cm, setCm] = useState("");
   const [month, setMonth] = useState("");
   const [from, setFrom] = useState("");
@@ -122,6 +169,8 @@ export default function MonthlyReviewClient({
   const [sel, setSel] = useState<Report | null>(null);
   const [comments, setComments] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  // Office correction of the open report (MonthlyReportForm in office mode).
+  const [editing, setEditing] = useState(false);
 
   // Lists that hold Community Mobiliser reports get the "CM name" filter.
   const hasCmReports = authorRole === "cm" || (scope === "review" && writer !== "mis");
@@ -174,8 +223,13 @@ export default function MonthlyReviewClient({
   async function open(id: string) {
     setErr(null);
     setComments("");
-    const { report } = await apiFetch<{ report: Report }>(`/api/monthly/${id}`);
-    setSel(report);
+    setEditing(false);
+    try {
+      const { report } = await apiFetch<{ report: Report }>(`/api/monthly/${id}`);
+      setSel(report);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
   }
 
   async function review(action: "approve" | "return") {
@@ -192,11 +246,36 @@ export default function MonthlyReviewClient({
     }
   }
 
+  if (sel && editing) {
+    return (
+      <MonthlyReportForm
+        mode="office"
+        reportDocId={sel.id}
+        onCancel={() => setEditing(false)}
+        onSaved={async (r) => {
+          await open(r.id);
+          await load();
+        }}
+      />
+    );
+  }
+
   if (sel) {
     const selVariant = variantForAuthorRole(sel.authorRole);
     const caseStats = (sel.dashboard as { caseStats?: unknown } | null)?.caseStats as
       | { module: string; title: string; newCases: number; completed: number; open: number; overdue: number }[]
       | undefined;
+    const isOwner = !!viewerId && sel.programmeManagerId === viewerId;
+    const mayEdit =
+      canManage && !!viewerRole && canOfficeEdit(viewerRole, sel.authorRole, isOwner, sel.status as WeeklyStatus);
+    const mayMove = canManage && !!viewerRole && canChangeMonth(viewerRole, sel.authorRole, isOwner);
+    const fieldLabel = (key: string) => {
+      for (const section of selVariant.sections) {
+        const f = section.items.find((it) => (it as Field).name === key) as Field | undefined;
+        if (f) return labelText(f.label);
+      }
+      return key === "settlements" ? "Settlement control" : key;
+    };
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <div className="flex items-center justify-between gap-2">
@@ -212,9 +291,12 @@ export default function MonthlyReviewClient({
         </div>
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-bold text-zinc-900 dark:text-zinc-50">{sel.reportId}</p>
+            <p className="font-bold text-zinc-900 dark:text-zinc-50">
+              {workOf(sel.monthStart)} · {sel.pmName || "—"}
+            </p>
             <p className="text-xs text-zinc-500">
-              {sel.pmName} · {reportMonth(sel.monthStart)}
+              {sel.reportId}
+              {sel.late ? " · filed late" : ""}
             </p>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[sel.status]}`}>
@@ -222,8 +304,50 @@ export default function MonthlyReviewClient({
           </span>
         </div>
 
+        {(sel.history || []).length > 0 && (
+          <ul className="space-y-0.5 rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
+            {(sel.history || []).map((h, i) => (
+              <li key={i}>
+                <span className="text-zinc-400">{istDateTimeLabel(h.at)}</span>
+                {" · "}
+                <span className="font-medium">
+                  {h.action === "month_changed" ? "Month of work changed" : "Corrected"}
+                </span>{" "}
+                by {h.by} ({ROLE_NAME[h.role] ?? h.role})
+                {h.note ? ` — ${h.note}` : ""}
+                {h.fields && h.fields.length > 0 && (
+                  <span className="text-zinc-400"> · changed: {h.fields.map(fieldLabel).join(", ")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {(mayEdit || mayMove) && (
+          <div className="flex flex-wrap items-start gap-2">
+            {mayEdit && (
+              <button className={btnPrimary} onClick={() => setEditing(true)}>
+                Edit report
+              </button>
+            )}
+            {mayMove && (
+              <div className="min-w-0 flex-1">
+                <MonthlyChangeMonth
+                  key={`${sel.id}-${sel.updatedAt ?? ""}`}
+                  report={sel}
+                  onChanged={async (r) => {
+                    await open(r.id);
+                    await load();
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {err && !(!readOnly && sel.status === "submitted") && <p className="text-sm text-red-600">{err}</p>}
+
         {/* @ts-expect-error loose dashboard shape */}
-        <WeeklyDashboard dashboard={sel.dashboard} periodLabel="month" scope={sel.authorRole === "cm" ? "cm" : "programme"} ownerName={sel.pmName || "This mobiliser"} />
+        <WeeklyDashboard dashboard={sel.dashboard} periodLabel={`in ${reportMonth(sel.monthStart)}`} scope={sel.authorRole === "cm" ? "cm" : "programme"} ownerName={sel.pmName || "This mobiliser"} />
         {caseStats && <CaseStatsTable rows={caseStats} />}
 
         {selVariant.hasSettlementControl && (
@@ -323,9 +447,9 @@ export default function MonthlyReviewClient({
     hasCmReports && month && !cm && !late && status === "filed" && !loading
       ? cms.filter((c) => !rows.some((r) => r.programmeManagerId === c.id))
       : [];
-  const hasFilters = !!(cm || month || from || to || late || writer || status !== "submitted");
+  const hasFilters = !!(cm || month || from || to || late || writer || status !== defaultStatus);
   const clear = () => {
-    setStatus("submitted");
+    setStatus(defaultStatus);
     setCm("");
     setMonth("");
     setFrom("");
@@ -480,7 +604,7 @@ export default function MonthlyReviewClient({
                 >
                   <div>
                     <p className="font-semibold text-zinc-900 dark:text-zinc-50">
-                      {r.reportId}
+                      {workOf(r.monthStart)} · {r.pmName || "—"}
                       {r.late && (
                         <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
                           Late
@@ -488,7 +612,8 @@ export default function MonthlyReviewClient({
                       )}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {r.pmName} · {reportMonth(r.monthStart)}
+                      {r.reportId}
+                      {r.lastEditedAt ? " · corrected by office" : ""}
                     </p>
                   </div>
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[r.status]}`}>
