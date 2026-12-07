@@ -77,10 +77,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 }
 
-/** Director only — duplicates and test entries. */
+/** Director and MIS — duplicates and test entries. */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireRoles("director");
+    const user = await requireRoles("director", "mis");
     const r = await load((await ctx.params).id);
     await (await supportRecordsCol()).deleteOne({ _id: r._id });
     await audit({ actor: user, action: "support_record.deleted", entityType: "support_record", entityId: String(r._id), ref: r.caseCode ?? r.communityName, summary: "Support record deleted" });

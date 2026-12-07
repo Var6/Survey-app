@@ -127,6 +127,47 @@ const REPEAT_DOC_KEY: Record<string, keyof SurveyDoc> = {
 };
 
 /**
+ * A member's age read the way the dashboard's database count reads it
+ * ($convert to int): whole numbers, stored as numbers or text; anything else
+ * counts as unknown — so these sheets and the dashboard always agree.
+ */
+function memberAge(m: Record<string, unknown>): number | null {
+  const v = m.member_age;
+  if (typeof v === "number" && Number.isFinite(v)) return v >= 0 ? Math.trunc(v) : null;
+  if (typeof v === "string" && /^\s*\d+\s*$/.test(v)) return parseInt(v, 10);
+  return null;
+}
+
+/** Child / youth sheets: the member-list questions that matter at each age. */
+const AGE_BANDS: { sheet: string; lo: number; hi: number; fields: string[] }[] = [
+  {
+    sheet: "Children aged 0-3",
+    lo: 0,
+    hi: 3,
+    fields: ["member_name", "member_age", "member_gender", "member_relation", "member_edu_under3",
+      "member_preschool_status", "member_preschool_no_reason", "member_birth_certificate", "member_disability"],
+  },
+  {
+    sheet: "Children aged 4-12",
+    lo: 4,
+    hi: 12,
+    fields: ["member_name", "member_age", "member_gender", "member_relation", "member_preschool_status",
+      "member_preschool_no_reason", "member_school_status_6_18", "member_current_class", "member_school_type",
+      "member_dropout_last_class", "member_dropout_reason", "member_never_school_reason",
+      "member_birth_certificate", "member_disability"],
+  },
+  {
+    sheet: "Youth aged 13-24",
+    lo: 13,
+    hi: 24,
+    fields: ["member_name", "member_age", "member_gender", "member_relation", "member_marital_status",
+      "member_school_status_6_18", "member_current_class", "member_school_type", "member_dropout_last_class",
+      "member_dropout_reason", "member_never_school_reason", "member_highest_qual_19_24", "member_studying_now",
+      "member_current_course", "member_work_status", "member_birth_certificate", "member_disability"],
+  },
+];
+
+/**
  * Household-level questionnaire sections that also get a worksheet of their
  * own, so these themes can be worked on without scrolling the wide Surveys
  * sheet. They stay in the Surveys sheet too — this is additive.
@@ -193,15 +234,85 @@ export async function buildSurveyWorkbook(
     ws.addRow(row);
   }
 
-  // One sheet per repeat group, keyed by Household ID.
-  for (const group of repeatGroups()) {
-    if (!isRepeat(group)) continue;
-    const docKey = REPEAT_DOC_KEY[group.name];
-    if (!docKey) continue;
-    const sheet = wb.addWorksheet(group.label.en.slice(0, 28));
+  // Every person sheet says whose household it is: Household ID, community
+  // and mobiliser on each row, so a sheet can be filtered on its own.
+  const whoCols = [
+    { header: "Household ID", key: "hh", width: 18 },
+    { header: "Community", key: "settlement", width: 20 },
+    { header: "Mobiliser", key: "mob", width: 20 },
+    { header: "Mobiliser code", key: "mobcode", width: 12 },
+    { header: "Member no. (in household)", key: "idx", width: 12 },
+  ];
+  const who = (survey: SurveyDoc, mobiliserName: string | undefined, idx: number) => ({
+    hh: survey.householdId,
+    settlement: labelOf(survey.settlementCode),
+    mob: mobiliserName || "",
+    mobcode: survey.mobiliserCode || "",
+    idx,
+  });
+  const groups = repeatGroups().filter(isRepeat);
+  const memberGroup = groups.find((g) => g.name === "household_members");
+  const birthCertQ = fields.find((f) => f.name === "birth_cert_children");
+
+  if (memberGroup) {
+    const sheet = wb.addWorksheet(memberGroup.label.en.slice(0, 28));
     sheet.columns = [
-      { header: "Household ID", key: "hh", width: 18 },
-      { header: "#", key: "idx", width: 5 },
+      ...whoCols,
+      ...memberGroup.fields.map((f) => ({
+        header: f.label.en,
+        key: f.name,
+        width: Math.min(Math.max(f.label.en.length + 2, 14), 36),
+      })),
+    ];
+    sheet.getRow(1).font = { bold: true };
+    for (const { survey, mobiliserName } of rows) {
+      (survey.members || []).forEach((m, i) => {
+        const row: Record<string, unknown> = who(survey, mobiliserName, i + 1);
+        for (const f of memberGroup.fields) row[f.name] = enValue(f, (m as Record<string, unknown>)[f.name]);
+        sheet.addRow(row);
+      });
+    }
+
+    // Children and youth come from the member list by age — exactly the
+    // people the dashboard counts (lib/dashboard/definitions countTargetGroups).
+    const byName = new Map(memberGroup.fields.map((f) => [f.name, f]));
+    for (const band of AGE_BANDS) {
+      const bandFields = band.fields.map((n) => byName.get(n)).filter((f): f is Field => !!f);
+      const sheet = wb.addWorksheet(band.sheet);
+      sheet.columns = [
+        ...whoCols,
+        ...bandFields.map((f) => ({
+          header: f.label.en,
+          key: f.name,
+          width: Math.min(Math.max(f.label.en.length + 2, 14), 36),
+        })),
+        { header: "Household: do the children have birth certificates?", key: "hh_birth_cert", width: 22 },
+      ];
+      sheet.getRow(1).font = { bold: true };
+      for (const { survey, mobiliserName } of rows) {
+        const hhBirth = birthCertQ ? enValue(birthCertQ, (survey.data || {}).birth_cert_children) : "";
+        (survey.members || []).forEach((m, i) => {
+          const a = memberAge(m as Record<string, unknown>);
+          if (a === null || a < band.lo || a > band.hi) return;
+          const row: Record<string, unknown> = { ...who(survey, mobiliserName, i + 1), hh_birth_cert: hhBirth };
+          for (const f of bandFields) row[f.name] = enValue(f, (m as Record<string, unknown>)[f.name]);
+          sheet.addRow(row);
+        });
+      }
+    }
+  }
+
+  // The separate child / youth forms of the first surveys (before every person
+  // went into the member list) hold extra detail — immunisation, school name,
+  // youth-group interest. Kept on their own tabs so nothing is lost.
+  for (const group of groups) {
+    const docKey = REPEAT_DOC_KEY[group.name];
+    if (!docKey || docKey === "members") continue;
+    const withRows = rows.filter(({ survey }) => ((survey[docKey] as unknown[] | undefined) || []).length);
+    if (!withRows.length) continue;
+    const sheet = wb.addWorksheet(`Old form - ${group.label.en}`.slice(0, 31));
+    sheet.columns = [
+      ...whoCols.map((c) => (c.key === "idx" ? { ...c, header: "No. on old form" } : c)),
       ...group.fields.map((f) => ({
         header: f.label.en,
         key: f.name,
@@ -209,10 +320,9 @@ export async function buildSurveyWorkbook(
       })),
     ];
     sheet.getRow(1).font = { bold: true };
-    for (const { survey } of rows) {
-      const items = (survey[docKey] as Record<string, unknown>[] | undefined) || [];
-      items.forEach((item, i) => {
-        const row: Record<string, unknown> = { hh: survey.householdId, idx: i + 1 };
+    for (const { survey, mobiliserName } of withRows) {
+      ((survey[docKey] as Record<string, unknown>[] | undefined) || []).forEach((item, i) => {
+        const row: Record<string, unknown> = who(survey, mobiliserName, i + 1);
         for (const f of group.fields) row[f.name] = enValue(f, item[f.name]);
         sheet.addRow(row);
       });

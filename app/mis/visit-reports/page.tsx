@@ -6,7 +6,7 @@ export const metadata = { title: "Visit reports · MIS" };
 export default function VisitReportsPage() {
   return (
     <Suspense fallback={<p className="text-sm text-zinc-400">Loading…</p>}>
-      <VisitRecordsClient mode="staff" canDelete={false} />
+      <VisitRecordsClient mode="staff" canDelete />
     </Suspense>
   );
 }

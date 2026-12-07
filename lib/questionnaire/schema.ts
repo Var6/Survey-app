@@ -623,6 +623,22 @@ const rosterMember: RepeatGroup = {
       required: true,
     },
     {
+      // Per child, so the programme can count children with a birth
+      // certificate (the household question F6 only says all / some / none).
+      // Optional: older surveys never asked it and must still save.
+      qid: "D8a",
+      name: "member_birth_certificate",
+      label: { en: "Birth certificate?", hi: "जन्म प्रमाणपत्र है?" },
+      type: "select",
+      options: [
+        o("yes", "Yes", "हाँ"),
+        o("no", "No", "नहीं"),
+        o("applied", "Applied", "आवेदन किया है"),
+        o("dont_know", "Don't know", "पता नहीं"),
+      ],
+      showWhen: { expr: (v) => inAge(v, 0, 18) },
+    },
+    {
       qid: "D9",
       name: "member_phone",
       label: { en: "Phone (optional)", hi: "फ़ोन (वैकल्पिक)" },

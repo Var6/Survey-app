@@ -1,4 +1,5 @@
-import { casesCol, surveysCol } from "@/lib/models";
+import { ObjectId } from "mongodb";
+import { casesCol, surveysCol, usersCol } from "@/lib/models";
 import { settlementLabels } from "@/lib/settlements";
 import { MODULE_LIST } from "@/lib/cases/modules";
 import { classifyMaternalCases } from "@/lib/cases/store";
@@ -6,10 +7,14 @@ import {
   HIGH_PRIORITY,
   TARGET_HOUSEHOLDS,
   completeSurveyFilter,
+  countBirthCertificates,
   countCasesFor,
   countCompleteSurveys,
+  countFamilyMembers,
   countFollowupHouseholds,
   countIncompleteSurveys,
+  type BirthCertificates,
+  type FamilyMembers,
 } from "./definitions";
 import { SEGMENTS } from "@/lib/cases/segments";
 import type { UserDoc } from "@/lib/models";
@@ -22,6 +27,9 @@ import type { UserDoc } from "@/lib/models";
  * that the opened page uses, so the tile and the page cannot disagree. (The
  * old dashboard counted raw survey answers while the modules counted cases,
  * which is why the figures differed.)
+ *
+ * With a community chosen, every figure is narrowed to that community and
+ * every link carries `settlement=<code>`, so the opened page still agrees.
  */
 
 export interface Tile {
@@ -37,8 +45,22 @@ export interface Tile {
 }
 
 export interface DashboardMetrics {
-  /** Households with a COMPLETE survey; `incomplete` are still being filled in. */
-  householdsSurveyed: { count: number; target: number; percent: number; incomplete: number };
+  /** The community every figure is narrowed to; null = all communities. */
+  settlement: { code: string; label: string } | null;
+  /**
+   * Households with a COMPLETE survey; `incomplete` are still being filled in.
+   * `allCommunities` is the programme-wide count (equal to `count` when no
+   * community is chosen), so one community can be shown as a share of it.
+   */
+  householdsSurveyed: {
+    count: number;
+    target: number;
+    percent: number;
+    incomplete: number;
+    allCommunities: number;
+  };
+  /** Distinct mobilisers (any surveying account) behind those complete surveys. */
+  mobilisers: number;
   /** Distinct households with at least one open case. */
   householdsFollowup: number;
   /** Case-based, clickable tiles. */
@@ -49,16 +71,36 @@ export interface DashboardMetrics {
   /** Open maternal cases created before the pregnant / newborn split. */
   maternalUnclassified: number;
   /** Open case load per module (donut + legend), clickable. */
-  needsByCategory: { key: string; label: string; value: number; module: string }[];
-  /** Surveys per settlement (for the settlement bar chart). */
-  bySettlement: { code: string; label: string; value: number }[];
+  needsByCategory: { key: string; label: string; value: number; module: string; query: string }[];
+  /** Surveys per settlement (for the settlement bar chart); one row when a community is chosen. */
+  bySettlement: { code: string; label: string; value: number; mobilisers: number }[];
+  /** Surveys per mobiliser — only filled when a community is chosen. */
+  byMobiliser: { id: string; name: string; value: number }[];
+  /** Family member details from the member lists. */
+  family: FamilyMembers;
+  /** Birth certificates: household answer, and per child where recorded. */
+  birthCertificates: BirthCertificates;
 }
 
 type Actor = Pick<UserDoc, "_id" | "role">;
 
-export async function computeDashboardMetrics(user: Actor): Promise<DashboardMetrics> {
+export interface DashboardOptions {
+  /** Narrow every figure to one community. Validate the code before calling. */
+  settlementCode?: string;
+}
+
+export async function computeDashboardMetrics(
+  user: Actor,
+  opts: DashboardOptions = {}
+): Promise<DashboardMetrics> {
   const surveys = await surveysCol();
   const cases = await casesCol();
+  const settlementCode = opts.settlementCode || undefined;
+  // The community as a list flag: ANDed into every survey count and every
+  // case filter, and carried by every link.
+  const scope = settlementCode ? `settlement=${encodeURIComponent(settlementCode)}` : "";
+  const scoped = (flags: string) => [flags, scope].filter(Boolean).join("&");
+  const settlementMatch = settlementCode ? { settlementCode } : {};
 
   // Maternal cases created before the pregnant / newborn split have no group
   // yet, which made both tiles read 0. Sort them once, automatically.
@@ -68,11 +110,11 @@ export async function computeDashboardMetrics(user: Actor): Promise<DashboardMet
     console.error("[dashboard] could not classify maternal cases:", e);
   }
   // Survey tiles count complete surveys with the same filter their link opens.
-  const surveyCount = (flags: string) => countCompleteSurveys(flags);
+  const surveyCount = (flags: string) => countCompleteSurveys(scoped(flags));
 
   const count = (query: string, module?: string) => countCasesFor(user, query, module);
 
-  const tileDefs: Omit<Tile, "value">[] = [
+  const baseTiles: Omit<Tile, "value">[] = [
     { key: "open", label: "Open action cases", module: "all", query: "status=open" },
     {
       key: "urgent",
@@ -121,34 +163,45 @@ export async function computeDashboardMetrics(user: Actor): Promise<DashboardMet
       module: "entitlements",
       query: "status=open",
     },
+    {
+      key: "birth_certificate",
+      label: "Open birth certificate cases",
+      module: "entitlements",
+      query: "status=open&subcategory=birth_certificate",
+    },
   ];
+  const tileDefs = baseTiles.map((t) => ({ ...t, query: scoped(t.query!) }));
 
   const [
     householdsSurveyed,
+    allCommunities,
     incompleteSurveys,
     tileValues,
     maternalUnclassified,
     householdsFollowup,
     moduleAgg,
     pwdAgg,
-    settlementAgg,
+    surveyorAgg,
     directorIntervention,
     pwdHouseholds,
+    family,
+    birthCertificates,
   ] = await Promise.all([
-    countCompleteSurveys(),
-    countIncompleteSurveys(),
+    surveyCount(""),
+    settlementCode ? countCompleteSurveys() : null,
+    countIncompleteSurveys({ settlementCode }),
     Promise.all(tileDefs.map((t) => count(t.query!, t.module))),
-    count("status=open&segment=maternal_unspecified", "maternal"),
-    countFollowupHouseholds(),
+    count(scoped("status=open&segment=maternal_unspecified"), "maternal"),
+    countFollowupHouseholds({ settlementCode }),
     cases
       .aggregate([
-        { $match: { closed: false } },
+        { $match: { closed: false, ...settlementMatch } },
         { $group: { _id: "$module", n: { $sum: 1 } } },
       ])
       .toArray(),
     surveys
       .aggregate([
-        { $match: completeSurveyFilter() },
+        { $match: completeSurveyFilter(scope) },
         {
           $project: {
             pwd: {
@@ -182,17 +235,20 @@ export async function computeDashboardMetrics(user: Actor): Promise<DashboardMet
         { $group: { _id: null, total: { $sum: "$total" }, children: { $sum: "$children" } } },
       ])
       .toArray(),
+    // Complete surveys per community and surveyor: gives the settlement bars,
+    // the per-mobiliser bars for one community and the mobiliser count.
     surveys
       .aggregate([
-        { $match: completeSurveyFilter() },
-        { $group: { _id: "$settlementCode", value: { $sum: 1 } } },
-        { $sort: { value: -1 } },
+        { $match: completeSurveyFilter(scope) },
+        { $group: { _id: { s: "$settlementCode", m: "$mobiliserId" }, value: { $sum: 1 } } },
       ])
       .toArray(),
     // Escalated to the Director — a survey flag, counted with the same
     // filter as the survey list the tile opens.
     surveyCount("escalated=1"),
     surveyCount("pwd=1"),
+    countFamilyMembers(settlementMatch),
+    countBirthCertificates(settlementMatch),
   ]);
 
   const tiles: Tile[] = tileDefs.map((t, i) => ({ ...t, value: tileValues[i] }));
@@ -205,25 +261,50 @@ export async function computeDashboardMetrics(user: Actor): Promise<DashboardMet
     label: m.short,
     value: openByModule.get(m.key) || 0,
     module: m.key,
+    query: scoped("status=open"),
   }));
 
   const labels = await settlementLabels();
-  const bySettlement = settlementAgg.map((s) => {
-    const code = (s._id as string) || "unknown";
-    return {
-      code,
-      label: labels[code] || code,
-      value: s.value as number,
-    };
-  });
+  const perSettlement = new Map<string, { value: number; mobilisers: number }>();
+  const perMobiliser = new Map<string, number>();
+  for (const row of surveyorAgg) {
+    const id = row._id as { s?: string; m?: unknown };
+    const code = id.s || "unknown";
+    const cur = perSettlement.get(code) || { value: 0, mobilisers: 0 };
+    perSettlement.set(code, { value: cur.value + (row.value as number), mobilisers: cur.mobilisers + 1 });
+    const mob = String(id.m ?? "");
+    perMobiliser.set(mob, (perMobiliser.get(mob) || 0) + (row.value as number));
+  }
+  const bySettlement = [...perSettlement]
+    .map(([code, v]) => ({ code, label: labels[code] || code, ...v }))
+    .sort((a, b) => b.value - a.value);
+
+  // For one community, who surveyed it (names in one query).
+  let byMobiliser: DashboardMetrics["byMobiliser"] = [];
+  if (settlementCode && perMobiliser.size) {
+    const ids = [...perMobiliser.keys()].filter((k) => ObjectId.isValid(k)).map((k) => new ObjectId(k));
+    const users = await usersCol();
+    const names = new Map(
+      (await users.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray()).map((u) => [
+        String(u._id),
+        u.name,
+      ])
+    );
+    byMobiliser = [...perMobiliser]
+      .map(([id, value]) => ({ id, name: names.get(id) || "Unknown account", value }))
+      .sort((a, b) => b.value - a.value);
+  }
 
   return {
+    settlement: settlementCode ? { code: settlementCode, label: labels[settlementCode] || settlementCode } : null,
     householdsSurveyed: {
       count: householdsSurveyed,
       target: TARGET_HOUSEHOLDS,
       percent: Math.round((householdsSurveyed / TARGET_HOUSEHOLDS) * 100),
       incomplete: incompleteSurveys,
+      allCommunities: allCommunities ?? householdsSurveyed,
     },
+    mobilisers: perMobiliser.size,
     householdsFollowup,
     tiles,
     pwd: {
@@ -236,6 +317,9 @@ export async function computeDashboardMetrics(user: Actor): Promise<DashboardMet
     maternalUnclassified,
     needsByCategory,
     bySettlement,
+    byMobiliser,
+    family,
+    birthCertificates,
   };
 }
 

@@ -136,6 +136,8 @@ export interface SurveyDoc {
   lastEditedBy?: { id: ObjectId; name: string; role: string };
   /** How many times the completed survey has been edited. */
   editCount?: number;
+  /** Earlier household IDs, when an office user moved the survey to another community. */
+  previousHouseholdIds?: { householdId: string; settlementCode: string; movedAt: Date; by: string; reason: string }[];
   createdAt: Date;
   updatedAt: Date;
 }

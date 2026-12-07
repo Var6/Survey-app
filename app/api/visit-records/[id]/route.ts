@@ -123,10 +123,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 }
 
-/** Director only — for duplicates and test entries. */
+/** Director and MIS — for duplicates and test entries. */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireRoles("director");
+    const user = await requireRoles("director", "mis");
     const r = await load((await ctx.params).id);
     await (await visitRecordsCol()).deleteOne({ _id: r._id });
     await audit({

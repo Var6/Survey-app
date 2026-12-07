@@ -73,11 +73,14 @@ export async function countCompleteSurveys(opts: SurveyCountOpts | string = {}):
 }
 
 /** Surveys that exist but are not complete yet (partial / refused midway). */
-export async function countIncompleteSurveys(opts: { mobiliserId?: ObjectId } = {}): Promise<number> {
+export async function countIncompleteSurveys(
+  opts: { mobiliserId?: ObjectId; settlementCode?: string } = {}
+): Promise<number> {
   const surveys = await surveysCol();
   return surveys.countDocuments({
     status: { $ne: "complete" },
     ...(opts.mobiliserId ? { mobiliserId: opts.mobiliserId } : {}),
+    ...(opts.settlementCode ? { settlementCode: opts.settlementCode } : {}),
   });
 }
 
@@ -86,6 +89,18 @@ export async function countActiveMobilisers(): Promise<number> {
   const users = await usersCol();
   return users.countDocuments({ role: "cm", active: { $ne: false } });
 }
+
+/**
+ * A member's age in whole years, as every people count reads it: decimal ages
+ * of babies (0.5 = six months) truncate to 0; a missing or unreadable age is -1
+ * ("age not recorded"). `path` is the field path, e.g. "$members.member_age".
+ */
+export function memberAgeExpr(path: string) {
+  return { $convert: { input: path, to: "int", onError: -1, onNull: -1 } };
+}
+
+const between = (lo: number, hi: number) => ({ $and: [{ $gte: ["$_age", lo] }, { $lte: ["$_age", hi] }] });
+const countIf = (cond: unknown) => ({ $sum: { $cond: [cond, 1, 0] } });
 
 export interface TargetGroups {
   children_0_3: number;
@@ -102,18 +117,17 @@ export interface TargetGroups {
  */
 export async function countTargetGroups(match: Record<string, unknown> = {}): Promise<TargetGroups> {
   const surveys = await surveysCol();
-  const age = { $convert: { input: "$members.member_age", to: "int", onError: -1, onNull: -1 } };
   const rows = await surveys
     .aggregate([
       { $match: { ...completeSurveyFilter(), ...match } },
       { $unwind: "$members" },
-      { $addFields: { _age: age } },
+      { $addFields: { _age: memberAgeExpr("$members.member_age") } },
       {
         $group: {
           _id: null,
-          children_0_3: { $sum: { $cond: [{ $and: [{ $gte: ["$_age", 0] }, { $lte: ["$_age", 3] }] }, 1, 0] } },
-          children_4_12: { $sum: { $cond: [{ $and: [{ $gte: ["$_age", 4] }, { $lte: ["$_age", 12] }] }, 1, 0] } },
-          youth: { $sum: { $cond: [{ $and: [{ $gte: ["$_age", 13] }, { $lte: ["$_age", 24] }] }, 1, 0] } },
+          children_0_3: countIf(between(0, 3)),
+          children_4_12: countIf(between(4, 12)),
+          youth: countIf(between(13, 24)),
           women: {
             $sum: {
               $cond: [
@@ -144,6 +158,177 @@ export async function countTargetGroups(match: Record<string, unknown> = {}): Pr
   };
 }
 
+export interface FamilyMembers {
+  /** Everyone on the member lists of the complete surveys. */
+  total: number;
+  /** Complete surveys with at least one member listed (the average's denominator). */
+  households: number;
+  /** Members per household, one decimal. */
+  averageHouseholdSize: number;
+  gender: { female: number; male: number; other: number; notRecorded: number };
+  /** Same age reading and bands as countTargetGroups, so 0–3 / 4–12 / 13–24 match it. */
+  age: {
+    a0_3: number;
+    a4_12: number;
+    a13_24: number;
+    a25_59: number;
+    a60_plus: number;
+    unknown: number;
+  };
+  /** Women 15–49 — the same figure as the target group. */
+  women15_49: number;
+  disability: { total: number; withCertificate: number; withoutCertificate: number };
+}
+
+/** Family member details from the member lists of the complete surveys (one aggregation). */
+export async function countFamilyMembers(match: Record<string, unknown> = {}): Promise<FamilyMembers> {
+  const surveys = await surveysCol();
+  const gender = (g: string) => countIf({ $eq: ["$members.member_gender", g] });
+  const disability = (d: string) => countIf({ $eq: ["$members.member_disability", d] });
+  const rows = await surveys
+    .aggregate([
+      { $match: { ...completeSurveyFilter(), ...match } },
+      { $unwind: "$members" },
+      { $addFields: { _age: memberAgeExpr("$members.member_age") } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          households: { $addToSet: "$_id" },
+          female: gender("female"),
+          male: gender("male"),
+          other: gender("other"),
+          a0_3: countIf(between(0, 3)),
+          a4_12: countIf(between(4, 12)),
+          a13_24: countIf(between(13, 24)),
+          a25_59: countIf(between(25, 59)),
+          a60_plus: countIf({ $gte: ["$_age", 60] }),
+          unknown: countIf({ $lt: ["$_age", 0] }),
+          women15_49: countIf({ $and: [{ $eq: ["$members.member_gender", "female"] }, between(15, 49)] }),
+          yes_cert: disability("yes_cert"),
+          yes_no_cert: disability("yes_no_cert"),
+        },
+      },
+      { $addFields: { households: { $size: "$households" } } },
+    ])
+    .toArray();
+  const r = rows[0] || {};
+  const n = (k: string) => (r[k] as number) || 0;
+  const total = n("total");
+  const households = n("households");
+  return {
+    total,
+    households,
+    averageHouseholdSize: households ? Math.round((total / households) * 10) / 10 : 0,
+    gender: {
+      female: n("female"),
+      male: n("male"),
+      other: n("other"),
+      notRecorded: total - n("female") - n("male") - n("other"),
+    },
+    age: {
+      a0_3: n("a0_3"),
+      a4_12: n("a4_12"),
+      a13_24: n("a13_24"),
+      a25_59: n("a25_59"),
+      a60_plus: n("a60_plus"),
+      unknown: n("unknown"),
+    },
+    women15_49: n("women15_49"),
+    disability: {
+      total: n("yes_cert") + n("yes_no_cert"),
+      withCertificate: n("yes_cert"),
+      withoutCertificate: n("yes_no_cert"),
+    },
+  };
+}
+
+/** Answers to the household question F6 "Do children have birth certificates?". */
+export const BIRTH_CERT_HOUSEHOLD_OPTIONS = ["all", "some", "none", "no_children", "dont_know"] as const;
+/** Answers to the per-child questions (member D8a, and the older 0–3 section I4). */
+export const BIRTH_CERT_CHILD_OPTIONS = ["yes", "no", "applied", "dont_know"] as const;
+
+type ChildCounts = Record<(typeof BIRTH_CERT_CHILD_OPTIONS)[number], number>;
+
+export interface BirthCertificates {
+  /**
+   * Households per answer to F6. `not_asked` = no answer on record (the
+   * question is only shown when the household has children 0–12).
+   */
+  households: Record<(typeof BIRTH_CERT_HOUSEHOLD_OPTIONS)[number] | "not_asked", number>;
+  /** Children 0–12 (member list, same age reading) living in households per F6 answer. */
+  children0_12ByHousehold: { all: number; some: number; none: number };
+  /** Per-child member question (ages 0–18). `recorded` = members with any answer. */
+  perChild: ChildCounts & { recorded: number; children0_18: number };
+  /** Per-child answers in the older 0–3 child section — the same children, not extra ones. */
+  legacy0_3: ChildCounts & { recorded: number };
+}
+
+/**
+ * Birth certificates, as far as the data can say: the household answer (all /
+ * some / none) and, only where it was asked, the per-child answer. One
+ * aggregation with a facet per source.
+ */
+export async function countBirthCertificates(match: Record<string, unknown> = {}): Promise<BirthCertificates> {
+  const surveys = await surveysCol();
+  const [r] = await surveys
+    .aggregate([
+      { $match: { ...completeSurveyFilter(), ...match } },
+      {
+        $facet: {
+          households: [{ $group: { _id: "$data.birth_cert_children", n: { $sum: 1 } } }],
+          children: [
+            { $unwind: "$members" },
+            { $addFields: { _age: memberAgeExpr("$members.member_age") } },
+            {
+              $group: {
+                _id: null,
+                all: countIf({ $and: [between(0, 12), { $eq: ["$data.birth_cert_children", "all"] }] }),
+                some: countIf({ $and: [between(0, 12), { $eq: ["$data.birth_cert_children", "some"] }] }),
+                none: countIf({ $and: [between(0, 12), { $eq: ["$data.birth_cert_children", "none"] }] }),
+                children0_18: countIf(between(0, 18)),
+                ...Object.fromEntries(
+                  BIRTH_CERT_CHILD_OPTIONS.map((o) => [
+                    `pc_${o}`,
+                    countIf({ $eq: ["$members.member_birth_certificate", o] }),
+                  ])
+                ),
+              },
+            },
+          ],
+          legacy: [
+            { $unwind: "$children_0_3" },
+            { $group: { _id: "$children_0_3.child_0_3_birth_certificate", n: { $sum: 1 } } },
+          ],
+        },
+      },
+    ])
+    .toArray();
+
+  const byAnswer = (rows: { _id: unknown; n: number }[] = []) =>
+    new Map(rows.map((x) => [x._id == null || x._id === "" ? null : String(x._id), x.n]));
+  const hh = byAnswer(r?.households);
+  const leg = byAnswer(r?.legacy);
+  const kids = (r?.children?.[0] || {}) as Record<string, number>;
+
+  const households = Object.fromEntries(BIRTH_CERT_HOUSEHOLD_OPTIONS.map((o) => [o, hh.get(o) || 0])) as
+    BirthCertificates["households"];
+  const totalHouseholds = [...hh.values()].reduce((s, x) => s + x, 0);
+  households.not_asked =
+    totalHouseholds - BIRTH_CERT_HOUSEHOLD_OPTIONS.reduce((s, o) => s + households[o], 0);
+
+  const perChild = Object.fromEntries(BIRTH_CERT_CHILD_OPTIONS.map((o) => [o, kids[`pc_${o}`] || 0])) as ChildCounts;
+  const legacy0_3 = Object.fromEntries(BIRTH_CERT_CHILD_OPTIONS.map((o) => [o, leg.get(o) || 0])) as ChildCounts;
+  const sum = (c: ChildCounts) => BIRTH_CERT_CHILD_OPTIONS.reduce((s, o) => s + c[o], 0);
+
+  return {
+    households,
+    children0_12ByHousehold: { all: kids.all || 0, some: kids.some || 0, none: kids.none || 0 },
+    perChild: { ...perChild, recorded: sum(perChild), children0_18: kids.children0_18 || 0 },
+    legacy0_3: { ...legacy0_3, recorded: sum(legacy0_3) },
+  };
+}
+
 type CaseActor = Pick<UserDoc, "_id" | "role">;
 
 /**
@@ -157,12 +342,18 @@ export async function countCasesFor(user: CaseActor, query: string, module?: str
   return cases.countDocuments(await buildCaseFilter(user, parseCaseQuery(params)));
 }
 
-/** Distinct households with at least one open case (one CM's own cases when given). */
-export async function countFollowupHouseholds(opts: { mobiliserId?: ObjectId } = {}): Promise<number> {
+/**
+ * Distinct households with at least one open case (one CM's own cases when
+ * given; one community's when given).
+ */
+export async function countFollowupHouseholds(
+  opts: { mobiliserId?: ObjectId; settlementCode?: string } = {}
+): Promise<number> {
   const cases = await casesCol();
-  const match = opts.mobiliserId
-    ? { $and: [{ closed: false }, cmScopeClause(opts.mobiliserId)] }
-    : { closed: false };
+  const and: Record<string, unknown>[] = [{ closed: false }];
+  if (opts.mobiliserId) and.push(cmScopeClause(opts.mobiliserId));
+  if (opts.settlementCode) and.push({ settlementCode: opts.settlementCode });
+  const match = and.length > 1 ? { $and: and } : and[0];
   const r = await cases
     .aggregate([{ $match: match }, { $group: { _id: "$householdId" } }, { $count: "n" }])
     .toArray();

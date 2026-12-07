@@ -5,6 +5,7 @@ import { PageTitle, btnGhost } from "@/components/ui";
 import SurveyDetailView from "@/components/SurveyDetailView";
 import PrintButton from "@/components/PrintButton";
 import DeleteSurveyButton from "@/components/DeleteSurveyButton";
+import ChangeCommunityButton from "@/components/ChangeCommunityButton";
 import { loadSurveyDetail } from "@/lib/surveys";
 
 export const metadata = { title: "Survey detail · MIS" };
@@ -36,6 +37,11 @@ export default async function MisSurveyDetailPage({
               >
                 {survey.status === "complete" ? "Edit" : "Resume"}
               </Link>
+              <ChangeCommunityButton
+                surveyId={survey.id}
+                householdId={survey.householdId}
+                settlementCode={survey.settlementCode}
+              />
               <DeleteSurveyButton
                 surveyId={survey.id}
                 householdId={survey.householdId}

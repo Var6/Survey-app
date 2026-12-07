@@ -8,6 +8,7 @@ import { Card, Empty, Badge, inputClass, btnGhost } from "@/components/ui";
 import { useSettlements } from "@/lib/useSettlements";
 import Pagination from "@/components/Pagination";
 import DeleteSurveyDialog from "@/components/DeleteSurveyDialog";
+import ChangeCommunityDialog from "@/components/ChangeCommunityDialog";
 
 const PAGE_SIZE = 100;
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -31,6 +32,7 @@ function formPath(pathname: string): string {
 interface SurveyRow {
   id: string;
   householdId: string;
+  settlementCode: string;
   settlementLabel: string;
   mobiliserName: string | null;
   headName: string | null;
@@ -70,6 +72,10 @@ export default function SurveysClient({
   const [err, setErr] = useState<string | null>(null);
   const [mobilisers, setMobilisers] = useState<CM[]>([]);
   const [deleting, setDeleting] = useState<SurveyRow | null>(null);
+  // Office staff can pick surveys and move them to another community together.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [moving, setMoving] = useState(false);
+  const [moveNote, setMoveNote] = useState<string | null>(null);
   // "Moved to the bin" line — from a delete here, or ?deleted=<householdId>
   // when the detail page sends the user back after deleting.
   const [deleted, setDeleted] = useState<{ householdId: string; cases?: number; binId?: string } | null>(() =>
@@ -304,6 +310,43 @@ export default function SurveysClient({
         </p>
       )}
 
+      {canDelete && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            onClick={() =>
+              setSelected((cur) => (rows.every((r) => cur.has(r.id)) ? new Set() : new Set(rows.map((r) => r.id))))
+            }
+          >
+            {rows.every((r) => selected.has(r.id)) ? "Clear selection" : "Select all on this page"}
+          </button>
+          {selected.size > 0 && (
+            <>
+              <span className="text-zinc-500">{selected.size} selected</span>
+              <button
+                type="button"
+                className="rounded-lg border border-teal-600 px-3 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/30"
+                onClick={() => setMoving(true)}
+              >
+                Change community…
+              </button>
+              <button type="button" className="text-xs text-zinc-500 hover:underline" onClick={() => setSelected(new Set())}>
+                Clear
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {moveNote && (
+        <p className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+          <span>{moveNote}</span>
+          <button type="button" onClick={() => setMoveNote(null)} className="ml-auto text-xs opacity-70 hover:opacity-100" aria-label="Dismiss">
+            ✕
+          </button>
+        </p>
+      )}
+
       {!loading && rows.length === 0 ? (
         <Empty>No surveys match these filters yet.</Empty>
       ) : (
@@ -311,6 +354,22 @@ export default function SurveysClient({
           {rows.map((r) => (
             <Card key={r.id}>
               <div className="flex items-start justify-between gap-3">
+                {canDelete && (
+                  <input
+                    type="checkbox"
+                    className="mt-1.5"
+                    aria-label={`Select ${r.householdId}`}
+                    checked={selected.has(r.id)}
+                    onChange={(e) =>
+                      setSelected((cur) => {
+                        const next = new Set(cur);
+                        if (e.target.checked) next.add(r.id);
+                        else next.delete(r.id);
+                        return next;
+                      })
+                    }
+                  />
+                )}
                 <Link href={`${pathname}/${r.id}`} className="min-w-0 flex-1">
                   <p className="font-semibold text-zinc-900 dark:text-zinc-50">
                     {r.headName || "—"}{" "}
@@ -374,6 +433,24 @@ export default function SurveysClient({
         }}
       />
 
+      {moving && (
+        <ChangeCommunityDialog
+          surveys={rows.filter((r) => selected.has(r.id)).map((r) => ({ id: r.id, householdId: r.householdId, settlementCode: r.settlementCode }))}
+          onClose={() => setMoving(false)}
+          onDone={(results) => {
+            setMoving(false);
+            const moved = results.filter((x) => x.ok).length;
+            const failed = results.length - moved;
+            setMoveNote(
+              `${moved} survey${moved === 1 ? "" : "s"} moved to the new community with new household IDs` +
+                (failed ? `; ${failed} could not be moved (see the reason in the dialog and try again)` : "") +
+                "."
+            );
+            setSelected(new Set());
+            load();
+          }}
+        />
+      )}
       {deleting && (
         <DeleteSurveyDialog
           surveyId={deleting.id}
