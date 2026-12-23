@@ -13,6 +13,8 @@ const NAV = [
   { href: "/cm/meetings", label: "Plan meeting" },
   { href: "/cm/camp-reports", label: "Camp report" },
   { href: "/cm/visit-reports", label: "Visit report" },
+  { href: "/cm/children-activities", label: "Children's activities" },
+  { href: "/cm/life-skill", label: "Life skill report" },
   { href: "/cm/camps", label: "My camps" },
   { href: "/cm/requisitions", label: "Finance" },
   { href: "/cm/reports", label: "Reports" },

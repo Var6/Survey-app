@@ -19,6 +19,8 @@ const CATEGORIES: NotificationCategory[] = [
   "camp_report",
   "support_record",
   "visit_report",
+  "children_activity",
+  "life_skill_report",
   "report_reminder",
   "requisition_submitted",
   "requisition_decided",

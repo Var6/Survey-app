@@ -2,7 +2,7 @@ import { json, handleError, requireUser } from "@/lib/api";
 import { r2Configured, buildKey, putObject } from "@/lib/r2";
 
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
-const ALLOWED_PREFIX = ["receipts", "avatars", "consent", "uploads"];
+const ALLOWED_PREFIX = ["receipts", "avatars", "consent", "uploads", "reports"];
 
 export async function POST(req: Request) {
   try {
@@ -19,7 +19,12 @@ export async function POST(req: Request) {
     if (!(file instanceof File)) {
       return json({ error: "No file provided" }, 400);
     }
-    if (!file.type.startsWith("image/")) {
+    if (prefix === "reports") {
+      // Report evidence: photos and PDFs only (no SVG — it is served from the public bucket).
+      if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) && file.type !== "application/pdf") {
+        return json({ error: "Only photos (JPG, PNG) or PDF files are allowed" }, 400);
+      }
+    } else if (!file.type.startsWith("image/")) {
       return json({ error: "Only image files are allowed" }, 400);
     }
     if (file.size > MAX_BYTES) {

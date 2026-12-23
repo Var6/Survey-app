@@ -78,7 +78,7 @@ export async function compressImage(file: File): Promise<File> {
 /** Compress then upload an image to R2 via /api/uploads. */
 export async function uploadImage(
   file: File,
-  prefix: "receipts" | "avatars" | "consent" | "uploads"
+  prefix: "receipts" | "avatars" | "consent" | "uploads" | "reports"
 ): Promise<{ key: string; url: string }> {
   const compressed = await compressImage(file);
   const fd = new FormData();
@@ -88,4 +88,20 @@ export async function uploadImage(
     method: "POST",
     body: fd,
   });
+}
+
+const MAX_PDF_BYTES = 4 * 1024 * 1024; // PDFs are not compressed; stay under the 4.5 MB request limit
+
+/** Upload a report's photo (compressed) or PDF (as is, 4 MB max) to R2 under "reports". */
+export async function uploadReportFile(file: File): Promise<{ key: string; url: string; name: string }> {
+  if (file.type !== "application/pdf") {
+    const r = await uploadImage(file, "reports");
+    return { ...r, name: file.name };
+  }
+  if (file.size > MAX_PDF_BYTES) throw new Error("The PDF is too large (max 4 MB)");
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("prefix", "reports");
+  const r = await apiFetch<{ key: string; url: string }>("/api/uploads", { method: "POST", body: fd });
+  return { ...r, name: file.name };
 }

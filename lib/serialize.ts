@@ -18,6 +18,8 @@ import type {
   MeetingRecordDoc,
   SupportRecordDoc,
   VisitRecordDoc,
+  ChildrenActivityDoc,
+  LifeSkillReportDoc,
 } from "./models";
 import { SETTLEMENT_BY_CODE } from "./questionnaire/settlements";
 import { moduleDef, stageLabel, subcategoryLabel } from "./cases/modules";
@@ -453,6 +455,53 @@ export function publicVisitRecord(r: VisitRecordDoc) {
     doctorName: r.doctorName ?? null,
     doctorPhone: r.doctorPhone ?? null,
     cmName: r.cmName ?? null,
+    source: r.source,
+    submittedAt: r.submittedAt,
+    history: r.history ?? [],
+    updatedAt: r.updatedAt,
+  };
+}
+
+export function publicChildrenActivity(r: ChildrenActivityDoc) {
+  return {
+    id: String(r._id),
+    activityDate: r.activityDate,
+    settlementCode: r.settlementCode,
+    communityName: r.communityName,
+    childName: r.childName ?? null,
+    childAge: r.childAge,
+    parentName: r.parentName,
+    phone: r.phone ?? null,
+    photoFiles: r.photoFiles ?? [],
+    photoLinks: r.photoLinks ?? [],
+    attendanceFiles: r.attendanceFiles ?? [],
+    attendanceLinks: r.attendanceLinks ?? [],
+    remarks: r.remarks ?? null,
+    cmId: String(r.cmId),
+    cmName: r.cmName,
+    source: r.source,
+    submittedAt: r.submittedAt,
+    history: r.history ?? [],
+    updatedAt: r.updatedAt,
+  };
+}
+
+export function publicLifeSkillReport(r: LifeSkillReportDoc) {
+  return {
+    id: String(r._id),
+    reportDate: r.reportDate,
+    settlementCode: r.settlementCode,
+    communityName: r.communityName,
+    trainerName: r.trainerName,
+    participants: r.participants,
+    objectives: r.objectives,
+    challenges: r.challenges ?? null,
+    attendanceFiles: r.attendanceFiles ?? [],
+    attendanceLinks: r.attendanceLinks ?? [],
+    photoFiles: r.photoFiles ?? [],
+    photoLinks: r.photoLinks ?? [],
+    cmId: String(r.cmId),
+    cmName: r.cmName,
     source: r.source,
     submittedAt: r.submittedAt,
     history: r.history ?? [],

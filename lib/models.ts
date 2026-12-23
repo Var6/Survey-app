@@ -31,6 +31,8 @@ export const COLLECTIONS = {
   meetingRecords: "meeting_records",
   supportRecords: "support_records",
   visitRecords: "visit_records",
+  childrenActivities: "children_activities",
+  lifeSkillReports: "life_skill_reports",
   deletedSurveys: "deleted_surveys",
 } as const;
 
@@ -459,6 +461,8 @@ export type NotificationCategory =
   | "camp_report"
   | "support_record"
   | "visit_report"
+  | "children_activity"
+  | "life_skill_report"
   | "report_reminder"
   | "requisition_submitted"
   | "requisition_decided"
@@ -474,7 +478,7 @@ export interface NotificationDoc {
   title: string;
   body: string;
   /** What the notification is about — the client builds the link for the viewer's role. */
-  relatedType?: "case" | "camp" | "meeting" | "meeting_record" | "camp_record" | "support_record" | "visit_record" | "monthly" | "requisition" | "deleted_survey";
+  relatedType?: "case" | "camp" | "meeting" | "meeting_record" | "camp_record" | "support_record" | "visit_record" | "children_activity" | "life_skill_report" | "monthly" | "requisition" | "deleted_survey";
   relatedId?: string;
   /** Unique per recipient: a retried job can never notify twice. */
   dedupeKey: string;
@@ -731,6 +735,68 @@ export interface VisitRecordDoc {
   updatedAt: Date;
 }
 
+/** A photo or PDF uploaded to R2 (prefix "reports"), as the upload route returned it. */
+export interface ReportFile {
+  key: string;
+  url: string;
+  name: string;
+}
+
+/**
+ * "Children's Activities": one child at an activity run by a mobiliser, with
+ * the parent's details, a group photo and the attendance sheet. Photo and
+ * attendance may be uploaded files, Google Drive links, or both.
+ */
+export interface ChildrenActivityDoc {
+  _id?: ObjectId;
+  /** YYYY-MM-DD, India time. */
+  activityDate: string;
+  settlementCode: string;
+  communityName: string;
+  childName?: string;
+  childAge: number;
+  parentName: string;
+  /** As typed, trimmed. */
+  phone?: string;
+  photoFiles: ReportFile[];
+  photoLinks: string[];
+  attendanceFiles: ReportFile[];
+  attendanceLinks: string[];
+  remarks?: string;
+  /** The mobiliser the activity belongs to (the CM who filed, or the one office staff picked). */
+  cmId: ObjectId;
+  cmName: string;
+  source: "app";
+  submittedAt: Date;
+  history: ScheduleHistory[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** "Life Skill Report": one life-skill training session run by a trainer in a community. */
+export interface LifeSkillReportDoc {
+  _id?: ObjectId;
+  /** YYYY-MM-DD, India time. */
+  reportDate: string;
+  settlementCode: string;
+  communityName: string;
+  trainerName: string;
+  participants: number;
+  objectives: string;
+  challenges?: string;
+  attendanceFiles: ReportFile[];
+  attendanceLinks: string[];
+  photoFiles: ReportFile[];
+  photoLinks: string[];
+  cmId: ObjectId;
+  cmName: string;
+  source: "app";
+  submittedAt: Date;
+  history: ScheduleHistory[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /**
  * The survey bin. Deleting a survey MOVES it here, together with everything
  * that hangs off it — its cases, their follow-ups and closure requests, and
@@ -886,6 +952,10 @@ export const deletedSurveysCol = () =>
   col<DeletedSurveyDoc>(COLLECTIONS.deletedSurveys);
 export const visitRecordsCol = () =>
   col<VisitRecordDoc>(COLLECTIONS.visitRecords);
+export const childrenActivitiesCol = () =>
+  col<ChildrenActivityDoc>(COLLECTIONS.childrenActivities);
+export const lifeSkillReportsCol = () =>
+  col<LifeSkillReportDoc>(COLLECTIONS.lifeSkillReports);
 export const meetingRecordsCol = () =>
   col<MeetingRecordDoc>(COLLECTIONS.meetingRecords);
 export const calendarLogCol = () =>
@@ -1074,6 +1144,24 @@ export async function ensureIndexes(): Promise<void> {
       { importKey: 1 },
       { unique: true, partialFilterExpression: { importKey: { $type: "string" } } }
     ),
+    db
+      .collection(COLLECTIONS.childrenActivities)
+      .createIndex({ activityDate: -1, _id: -1 }),
+    db
+      .collection(COLLECTIONS.childrenActivities)
+      .createIndex({ cmId: 1, activityDate: -1 }),
+    db
+      .collection(COLLECTIONS.childrenActivities)
+      .createIndex({ settlementCode: 1, activityDate: -1 }),
+    db
+      .collection(COLLECTIONS.lifeSkillReports)
+      .createIndex({ reportDate: -1, _id: -1 }),
+    db
+      .collection(COLLECTIONS.lifeSkillReports)
+      .createIndex({ cmId: 1, reportDate: -1 }),
+    db
+      .collection(COLLECTIONS.lifeSkillReports)
+      .createIndex({ settlementCode: 1, reportDate: -1 }),
     db
       .collection(COLLECTIONS.deletedSurveys)
       .createIndex({ status: 1, deletedAt: -1 }),

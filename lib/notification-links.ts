@@ -18,6 +18,8 @@ export const NOTIFICATION_LABEL: Record<string, string> = {
   camp_report: "Camp report",
   support_record: "Support record",
   visit_report: "Visit report",
+  children_activity: "Children's activity",
+  life_skill_report: "Life skill report",
   report_reminder: "Report reminder",
   requisition_submitted: "New request",
   requisition_decided: "Request decided",
@@ -50,6 +52,10 @@ export function notificationHref(
       return `${area}/support?open=${id}`;
     case "visit_record":
       return `${area}/visit-reports?open=${id}`;
+    case "children_activity":
+      return `${area}/children-activities?open=${id}`;
+    case "life_skill_report":
+      return `${area}/life-skill?open=${id}`;
     case "requisition":
       if (area === "/cm") return "/cm/requisitions";
       if (area === "/finance") return `/finance/requisitions?open=${id}`;
