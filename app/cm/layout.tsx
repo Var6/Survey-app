@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth";
 import AppHeader from "@/components/AppHeader";
 import RoleNav from "@/components/RoleNav";
 import OfflineSync from "@/components/OfflineSync";
+import CmMain from "@/components/CmMain";
 
 const NAV = [
   { href: "/cm", label: "Home" },
@@ -42,7 +43,7 @@ export default async function CmLayout({
         notificationsArea="/cm"
       />
       <RoleNav items={NAV} homeHref="/cm" />
-      <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
+      <CmMain>{children}</CmMain>
       <OfflineSync />
     </div>
   );
