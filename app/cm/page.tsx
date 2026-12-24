@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { SETTLEMENT_BY_CODE } from "@/lib/questionnaire/settlements";
+import ProgrammeDashboard from "@/components/ProgrammeDashboard";
 import { countCompleteSurveys, countIncompleteSurveys } from "@/lib/dashboard/definitions";
 
 export const metadata = { title: "Home · Mobiliser" };
@@ -125,6 +126,14 @@ export default async function CmHome() {
           </p>
         </Link>
       </div>
+
+      {(user.communities || []).length > 0 ? (
+        <ProgrammeDashboard allowedCodes={user.communities} title="Community dashboard" />
+      ) : (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+          No community is assigned to you yet, so the dashboard and charts cannot show. Ask the office to assign your communities.
+        </p>
+      )}
     </div>
   );
 }
