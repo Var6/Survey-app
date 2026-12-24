@@ -116,21 +116,36 @@ function caseHref(basePath: string | undefined, module: string | undefined, quer
  * community; the choice lives in the URL (?settlement=<code>) so it survives a
  * refresh and can be shared.
  */
-export default function ProgrammeDashboard({ basePath }: { basePath?: string }) {
+export default function ProgrammeDashboard({
+  basePath,
+  allowedCodes,
+  title = "Programme dashboard",
+}: {
+  basePath?: string;
+  /**
+   * A Community Mobiliser's own communities. When set, the picker lists only
+   * these (no "All communities") and the first one is shown by default; the
+   * server enforces the same limit.
+   */
+  allowedCodes?: string[];
+  title?: string;
+}) {
   // useSearchParams needs a Suspense boundary on a prerendered page.
   return (
     <Suspense fallback={<Skeleton />}>
-      <Dashboard basePath={basePath} />
+      <Dashboard basePath={basePath} allowedCodes={allowedCodes} title={title} />
     </Suspense>
   );
 }
 
-function Dashboard({ basePath }: { basePath?: string }) {
+function Dashboard({ basePath, allowedCodes, title }: { basePath?: string; allowedCodes?: string[]; title: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const settlement = sp.get("settlement") || "";
-  const { settlements } = useSettlements(true);
+  const asked = sp.get("settlement") || "";
+  const settlement = allowedCodes ? (allowedCodes.includes(asked) ? asked : allowedCodes[0] || "") : asked;
+  const { settlements: allSettlements } = useSettlements(true);
+  const settlements = allowedCodes ? allSettlements.filter((s) => allowedCodes.includes(s.code)) : allSettlements;
 
   // Results are kept with the community they are for, so a change of
   // community shows the loader instead of the previous community's figures.
@@ -177,7 +192,7 @@ function Dashboard({ basePath }: { basePath?: string }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
-          Programme dashboard · {settlement ? communityLabel : "All communities"}
+          {title} · {settlement ? communityLabel : "All communities"}
         </h2>
         {settlement && (
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -192,7 +207,7 @@ function Dashboard({ basePath }: { basePath?: string }) {
           value={settlement}
           onChange={(e) => chooseSettlement(e.target.value)}
         >
-          <option value="">All communities</option>
+          {!allowedCodes && <option value="">All communities</option>}
           {settlement && !settlements.some((s) => s.code === settlement) && (
             <option value={settlement}>{communityLabel}</option>
           )}
@@ -219,7 +234,7 @@ function Dashboard({ basePath }: { basePath?: string }) {
         {header}
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
           Could not load dashboard metrics: {error}
-          {settlement && (
+          {settlement && !allowedCodes && (
             <>
               {" · "}
               <button type="button" className="font-medium underline" onClick={() => chooseSettlement("")}>

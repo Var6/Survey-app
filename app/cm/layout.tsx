@@ -6,6 +6,7 @@ import OfflineSync from "@/components/OfflineSync";
 
 const NAV = [
   { href: "/cm", label: "Home" },
+  { href: "/cm/dashboard", label: "Dashboard" },
   { href: "/cm/surveys", label: "Surveys" },
   { href: "/cm/cases", label: "Cases" },
   { href: "/cm/support", label: "Support form" },
@@ -13,6 +14,7 @@ const NAV = [
   { href: "/cm/meetings", label: "Plan meeting" },
   { href: "/cm/camp-reports", label: "Camp report" },
   { href: "/cm/visit-reports", label: "Visit report" },
+  { href: "/cm/groups", label: "Group details" },
   { href: "/cm/children-activities", label: "Children's activities" },
   { href: "/cm/life-skill", label: "Life skill report" },
   { href: "/cm/camps", label: "My camps" },

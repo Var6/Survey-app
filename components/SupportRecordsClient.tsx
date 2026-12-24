@@ -185,8 +185,9 @@ export default function SupportRecordsClient({ mode, canDelete = false }: { mode
                       <span className="ml-auto text-xs text-zinc-400">{formatDate(r.supportDate)}</span>
                     </div>
                     <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">{r.supportTypeLabels.join(", ")} · {r.communityName}{r.phone ? ` · ${r.phone}` : ""}</p>
+                    {(r.details.legal_issue || r.details.health_issue) && <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">{r.details.legal_issue || r.details.health_issue}</p>}
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-                      {r.linkStatus === "linked" ? <span className="font-medium text-teal-700 dark:text-teal-400">Case {r.caseCode}</span> : r.linkStatus === "suggested" ? <span className="font-medium text-sky-700 dark:text-sky-400">{r.suggestions.length} possible case{r.suggestions.length === 1 ? "" : "s"} — needs confirming</span> : <span>not linked to a case</span>}
+                      {r.linkStatus === "linked" ? <span className="font-medium text-teal-700 dark:text-teal-400">Case {r.caseCode}</span> : r.linkStatus === "suggested" ? <span className="font-medium text-sky-700 dark:text-sky-400">{r.suggestions.length} possible case{r.suggestions.length === 1 ? "" : "s"} — needs confirming</span> : <span>{r.referral === "legal_aid" ? "no case needed" : "not linked to a case"}</span>}
                       {r.cmName && <span>{r.cmName}{r.cmInferred ? " (community CM)" : ""}</span>}
                       {r.source === "import" && <span>from Google Sheet</span>}
                     </p>
@@ -306,7 +307,7 @@ function Detail({ r, staff, canDelete, onClose, onEdit, onChanged, onDeleted }: 
             {r.photoLinks.length ? <ul className="mt-1 space-y-1">{r.photoLinks.map((l, i) => <li key={l}><a href={l} target="_blank" rel="noopener noreferrer" className="font-medium text-teal-600 underline dark:text-teal-400">Open photo {r.photoLinks.length > 1 ? i + 1 : ""} ↗</a></li>)}</ul> : <p className="font-semibold text-amber-600">Not added</p>}
           </div>
 
-          {staff && r.linkStatus !== "linked" && (
+          {staff && r.referral !== "legal_aid" && r.linkStatus !== "linked" && (
             <section className="rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-900/50 dark:bg-sky-950/20">
               <h3 className="font-semibold text-sky-900 dark:text-sky-200">Which case is this?</h3>
               <p className="mt-0.5 text-xs text-sky-800 dark:text-sky-300">Matched by community and name. Nothing is changed until you confirm.</p>

@@ -46,6 +46,7 @@ const NAV: ShellNavGroup[] = [
       { href: "/director/support", label: "Support & follow-up", icon: "docs" },
       { href: "/director/camp-reports", label: "Camp reports", icon: "camp" },
       { href: "/director/visit-reports", label: "Visit reports", icon: "users" },
+      { href: "/director/groups", label: "Group details", icon: "users" },
       { href: "/director/children-activities", label: "Children's activities", icon: "users" },
       { href: "/director/life-skill", label: "Life skill reports", icon: "docs" },
       { href: "/director/camps", label: "Planned camps", icon: "camp" },

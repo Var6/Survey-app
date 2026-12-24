@@ -33,7 +33,7 @@ import { settlementLabels } from "@/lib/settlements";
  * Nothing is closed on a guess, and every row is kept either way.
  */
 
-const COMMUNITY: Record<string, string> = {
+export const COMMUNITY: Record<string, string> = {
   "raza tola": "ambedkar_nagar", // read as Raja Tola / Ambedkar Nagar
   "anupnagar": "dhangar_tola",
   "anup nagar": "dhangar_tola",

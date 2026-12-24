@@ -79,6 +79,10 @@ export default function SupportForm({
       if (v.phone.trim() && !/^\d{10}$/.test(v.phone.replace(/\D/g, ""))) return T("Phone number must be 10 digits", "फ़ोन नंबर 10 अंकों का हो");
     }
     if (s === 1 && v.supportTypes.length === 0) return T("Choose the type of support", "सहायता का प्रकार चुनें");
+    if (s === 1) {
+      const missing = fields.find((f) => f.required && !(v.details[f.key] ?? "").trim());
+      if (missing) return `${missing.label}: ${hi ? "लिखें · " : ""}write it`;
+    }
     if (s === 2 && !v.status) return T("Choose the status", "स्थिति चुनें");
     return null;
   };
@@ -168,7 +172,7 @@ export default function SupportForm({
                 </div>
               </fieldset>
               {fields.map((f) => (
-                <Field key={f.key} label={f.label}>
+                <Field key={f.key} label={f.required ? `${f.label} *` : f.label}>
                   {f.type === "yesno" ? (
                     <select className={inputCls} value={v.details[f.key] ?? ""} onChange={(e) => set("details", { ...v.details, [f.key]: e.target.value })}>
                       <option value="">—</option><option value="yes">Yes</option><option value="no">No</option>

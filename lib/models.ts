@@ -34,6 +34,8 @@ export const COLLECTIONS = {
   childrenActivities: "children_activities",
   lifeSkillReports: "life_skill_reports",
   deletedSurveys: "deleted_surveys",
+  campPatients: "camp_patients",
+  groupMembers: "group_members",
 } as const;
 
 /* ─────────────────────────────────────────────────────────────
@@ -645,6 +647,49 @@ export interface MeetingRecordDoc {
 }
 
 /**
+ * One person seen at a health / eye camp (the "Camp Referral Details" workbook).
+ * Linked to the camp report (a meeting_records row of kind "camp") when known;
+ * a patient whose camp is not filed yet stays unlinked until MIS attaches them.
+ * Phone and issue are kept as typed.
+ */
+export interface CampPatientDoc {
+  _id?: ObjectId;
+  /** The camp report this person was seen at. Missing = not linked to a camp yet. */
+  campRecordId?: ObjectId;
+  /** Empty when the community is not known (unlinked rows from an unmatched sheet). */
+  settlementCode: string;
+  communityName: string;
+  /** The community exactly as typed on the sheet, when it differs from the camp's community. */
+  communityAsTyped?: string;
+  /** Source worksheet ("app" for patients added in the app). */
+  sourceSheet: string;
+  /** Row number (SI) as on the sheet. */
+  serial: number;
+  name: string;
+  phone?: string;
+  age?: number;
+  sex?: "M" | "F" | "Other";
+  highRisk?: boolean;
+  issue?: string;
+  /** Kheruganj sheet: X-Ray screening (TB), as typed. */
+  xrayScreening?: string;
+  /** Raja Tola sheet: blood pressure reading, as typed. */
+  bp?: string;
+  completed: boolean;
+  followUpRequired: boolean;
+  caseClosed: boolean;
+  /** Text from a status cell that is more than yes / no (e.g. "Yes Surgery Done"). */
+  note?: string;
+  source: "import" | "app";
+  /** Stable key of an imported row (sheet + serial), so re-running the import never duplicates it. */
+  importKey?: string;
+  cmId?: ObjectId;
+  history: ScheduleHistory[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
  * "Community Support & Follow-up": one piece of support given to one person
  * (a certificate applied for, a health referral, a school admission …). The CM
  * fills it — usually when closing a case — and MIS / PM / Director verify it.
@@ -730,6 +775,35 @@ export interface VisitRecordDoc {
   source: "app" | "import";
   importKey?: string;
   submittedAt: Date;
+  history: ScheduleHistory[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * Community group details (the "Group Data" workbook): who is in the women's,
+ * youth boys', youth girls' and children's groups of each community. The
+ * mobilizer is NOT stored — it is read from the CMs assigned to the community.
+ */
+export type GroupKey = "women" | "youth_boys" | "youth_girls" | "children";
+export interface GroupMemberDoc {
+  _id?: ObjectId;
+  group: GroupKey;
+  settlementCode: string;
+  communityName: string;
+  /** The tola exactly as typed in the workbook, when it differs from the community name. */
+  tolaAsTyped?: string;
+  name: string;
+  /** As typed (may be blank, or hold more than one number). */
+  phone?: string;
+  /** Children's group only. */
+  age?: number;
+  parentName?: string;
+  /** Row number in the source sheet. */
+  serial?: number;
+  remarks?: string;
+  source: "app" | "import";
+  importKey?: string;
   history: ScheduleHistory[];
   createdAt: Date;
   updatedAt: Date;
@@ -952,10 +1026,14 @@ export const deletedSurveysCol = () =>
   col<DeletedSurveyDoc>(COLLECTIONS.deletedSurveys);
 export const visitRecordsCol = () =>
   col<VisitRecordDoc>(COLLECTIONS.visitRecords);
+export const groupMembersCol = () =>
+  col<GroupMemberDoc>(COLLECTIONS.groupMembers);
 export const childrenActivitiesCol = () =>
   col<ChildrenActivityDoc>(COLLECTIONS.childrenActivities);
 export const lifeSkillReportsCol = () =>
   col<LifeSkillReportDoc>(COLLECTIONS.lifeSkillReports);
+export const campPatientsCol = () =>
+  col<CampPatientDoc>(COLLECTIONS.campPatients);
 export const meetingRecordsCol = () =>
   col<MeetingRecordDoc>(COLLECTIONS.meetingRecords);
 export const calendarLogCol = () =>
@@ -1145,6 +1223,13 @@ export async function ensureIndexes(): Promise<void> {
       { unique: true, partialFilterExpression: { importKey: { $type: "string" } } }
     ),
     db
+      .collection(COLLECTIONS.groupMembers)
+      .createIndex({ settlementCode: 1, group: 1 }),
+    db.collection(COLLECTIONS.groupMembers).createIndex(
+      { importKey: 1 },
+      { unique: true, partialFilterExpression: { importKey: { $type: "string" } } }
+    ),
+    db
       .collection(COLLECTIONS.childrenActivities)
       .createIndex({ activityDate: -1, _id: -1 }),
     db
@@ -1167,6 +1252,16 @@ export async function ensureIndexes(): Promise<void> {
       .createIndex({ status: 1, deletedAt: -1 }),
     db.collection(COLLECTIONS.deletedSurveys).createIndex({ surveyId: 1, status: 1 }),
     db.collection(COLLECTIONS.deletedSurveys).createIndex({ settlementCode: 1, status: 1 }),
+    db
+      .collection(COLLECTIONS.campPatients)
+      .createIndex({ campRecordId: 1, serial: 1 }),
+    db
+      .collection(COLLECTIONS.campPatients)
+      .createIndex({ settlementCode: 1, campRecordId: 1 }),
+    db.collection(COLLECTIONS.campPatients).createIndex(
+      { importKey: 1 },
+      { unique: true, partialFilterExpression: { importKey: { $type: "string" } } }
+    ),
   ]);
 
   indexesEnsured = true;

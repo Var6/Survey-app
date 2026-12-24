@@ -38,6 +38,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const now = new Date();
 
     if (body.action === "link") {
+      if (r.referral === "legal_aid") throw new HttpError(400, "Legal Aid is not linked to a case");
       if (!body.caseId) throw new HttpError(400, "Choose the case");
       const out = await linkSupportRecord(user, r._id!, String(body.caseId), body.close === true, body.force === true);
       return json({ record: publicSupportRecord((await col.findOne({ _id: r._id }))!), ...out });
@@ -64,6 +65,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (body.details === undefined) merged.details = {};
     }
     const clean = await cleanInput(merged);
+    if (clean.referral === "legal_aid" && r.caseId) throw new HttpError(400, "Unlink the case before changing this record to Legal Aid");
     const changed = (Object.keys(clean) as (keyof typeof clean)[]).filter((k) => JSON.stringify(clean[k]) !== JSON.stringify((r as unknown as Record<string, unknown>)[k]));
     if (!changed.length) throw new HttpError(400, "Nothing to change");
     await col.updateOne(

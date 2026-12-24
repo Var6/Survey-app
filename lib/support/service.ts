@@ -107,6 +107,9 @@ export async function cleanInput(input: SupportInput) {
     if (f.type === "yesno" && !["yes", "no"].includes(v)) throw new HttpError(400, `${f.label}: choose Yes or No`);
     details[f.key] = v;
   }
+  for (const f of detailFields(referral.key)) {
+    if (f.required && !details[f.key]) throw new HttpError(400, `${f.label}: write it`);
+  }
 
   const status: "complete" | "follow_up_required" | null =
     input.status === "complete" ? "complete" : input.status === "follow_up_required" ? "follow_up_required" : null;
@@ -155,6 +158,7 @@ export async function createSupportRecord(user: UserDoc, input: SupportInput) {
 
   let theCase: CaseDoc | null = null;
   if (input.caseId) {
+    if (clean.referral === "legal_aid") throw new HttpError(400, "Legal Aid is not linked to a case");
     theCase = await loadCase(String(input.caseId));
     if (user.role === "cm" && !isCmsCase(theCase, user._id!)) throw new HttpError(404, "Case not found");
     if (theCase.module !== clean.referral) throw new HttpError(400, "This form's referral does not match the case");
@@ -234,6 +238,7 @@ export async function linkSupportRecord(user: UserDoc, recordId: ObjectId, caseI
   const col = await supportRecordsCol();
   const rec = await col.findOne({ _id: recordId });
   if (!rec) throw new HttpError(404, "Record not found");
+  if (rec.referral === "legal_aid") throw new HttpError(400, "Legal Aid is not linked to a case");
   const c = await loadCase(caseId);
   if (c.module !== rec.referral) throw new HttpError(400, "The case is in a different area than this record");
   if (c.settlementCode !== rec.settlementCode) throw new HttpError(400, "The case is in a different community");

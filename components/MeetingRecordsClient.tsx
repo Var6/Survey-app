@@ -7,6 +7,7 @@ import { useSettlements } from "@/lib/useSettlements";
 import { PageHeaderBroadcast } from "./PageHeader";
 import Pagination from "./Pagination";
 import { Field, inputCls } from "./case-ui";
+import CampPatientsClient from "./CampPatientsClient";
 import { Icon } from "./icons";
 
 interface Rec {
@@ -154,6 +155,13 @@ export default function MeetingRecordsClient({
   const [open, setOpen] = useState<Rec | null>(null);
   const [form, setForm] = useState<{ id?: string; values: FormState } | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  // Camp reports: the people seen at each camp (counts for the cards, and the details panel).
+  const [counts, setCounts] = useState<{ byCamp: Record<string, number>; unlinked: number }>({ byCamp: {}, unlinked: 0 });
+  const [details, setDetails] = useState<Rec | "unlinked" | null>(null);
+  const loadCounts = useCallback(() => {
+    if (kind === "camp") apiFetch<{ byCamp: Record<string, number>; unlinked: number }>("/api/camp-patients?counts=1").then(setCounts).catch(() => {});
+  }, [kind]);
+  useEffect(() => { loadCounts(); }, [loadCounts]);
 
   const loadTypes = useCallback(
     () => apiFetch<{ items: { key: string; label: string }[] }>(`/api/lookups?list=${cfg.typeList}`).then((r) => setTypes(r.items)).catch(() => {}),
@@ -221,12 +229,19 @@ export default function MeetingRecordsClient({
         <p className="text-sm text-zinc-500">
           {staff ? `Every ${cfg.noun} report from the field — open one to correct it.` : `आपकी भरी हुई रिपोर्टें · The ${cfg.nounPlural} you have filed.`}
         </p>
-        <button
-          onClick={() => setForm({ values: { ...EMPTY, meetingDate: todayStr(), typeKey: types[0]?.key ?? "" } })}
-          className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
-        >
-          + {staff ? cfg.addBtn : cfg.addBtnHi}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {staff && kind === "camp" && counts.unlinked > 0 && (
+            <button onClick={() => setDetails("unlinked")} className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              Unlinked patients ({counts.unlinked})
+            </button>
+          )}
+          <button
+            onClick={() => setForm({ values: { ...EMPTY, meetingDate: todayStr(), typeKey: types[0]?.key ?? "" } })}
+            className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            + {staff ? cfg.addBtn : cfg.addBtnHi}
+          </button>
+        </div>
       </div>
 
       {flash && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">{flash}</p>}
@@ -333,6 +348,12 @@ export default function MeetingRecordsClient({
                   <span className={r.photoLinks.length ? "" : "font-semibold text-amber-600"}>{r.photoLinks.length ? `${r.photoLinks.length} photo link${r.photoLinks.length > 1 ? "s" : ""}` : "no photo"}</span>
                 </p>
               </button>
+              {r.kind === "camp" && (
+                <div className="mt-1 flex items-center justify-end gap-3 px-1 text-xs">
+                  <span className={counts.byCamp[r.id] ? "text-zinc-500" : "text-zinc-400"}>{counts.byCamp[r.id] ? `${counts.byCamp[r.id]} patient${counts.byCamp[r.id] > 1 ? "s" : ""}` : "no patient details"}</span>
+                  <button onClick={() => setDetails(r)} className="rounded-lg border border-teal-300 px-3 py-1 font-semibold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/40">View details</button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -356,7 +377,18 @@ export default function MeetingRecordsClient({
             closeDetail();
           }}
           onDeleted={() => { closeDetail(); setFlash("Report deleted."); load(); }}
+          onViewDetails={() => { setDetails(open); closeDetail(); }}
           cfg={cfg}
+        />
+      )}
+
+      {details && (
+        <CampPatientsClient
+          camp={details === "unlinked" ? null : details}
+          staff={staff}
+          canManage={staff && canDelete}
+          onClose={() => setDetails(null)}
+          onChanged={loadCounts}
         />
       )}
 
@@ -406,7 +438,7 @@ function LinkList({ label, links }: { label: string; links: string[] }) {
   );
 }
 
-function Detail({ r, staff, canDelete, cfg, onClose, onEdit, onDeleted }: { r: Rec; staff: boolean; canDelete: boolean; cfg: (typeof CFG)[Kind]; onClose: () => void; onEdit: () => void; onDeleted: () => void }) {
+function Detail({ r, staff, canDelete, cfg, onClose, onEdit, onDeleted, onViewDetails }: { r: Rec; staff: boolean; canDelete: boolean; cfg: (typeof CFG)[Kind]; onClose: () => void; onEdit: () => void; onDeleted: () => void; onViewDetails: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const del = async () => {
     if (!window.confirm("Delete this report permanently?")) return;
@@ -434,6 +466,7 @@ function Detail({ r, staff, canDelete, cfg, onClose, onEdit, onDeleted }: { r: R
           {r.remarks && <div><p className="text-xs font-medium text-zinc-400">Remarks</p><p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-100">{r.remarks}</p></div>}
           <LinkList label={cfg.attLabel} links={r.attendanceLinks} />
           <LinkList label="Group photo" links={r.photoLinks} />
+          {r.kind === "camp" && <button onClick={onViewDetails} className="rounded-lg border border-teal-300 px-3.5 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/40">View details · patients</button>}
           <p className="text-xs text-zinc-400">Filed {formatDate(r.submittedAt)} by {r.cmName ?? (r.source === "import" ? "Google Form (imported)" : "—")}</p>
           {staff && (
             <div className="flex flex-wrap gap-2">

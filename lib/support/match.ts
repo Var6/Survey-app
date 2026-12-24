@@ -119,6 +119,8 @@ export async function matchRecord(input: {
   beneficiaryName: string;
   typeKeys: string[];
 }): Promise<Match> {
+  // Legal Aid has no case module: never suggested, linked or closed.
+  if (input.referral === "legal_aid") return { linkStatus: "unlinked", suggestions: [] };
   const wanted = new Set(
     supportTypesFor(input.referral)
       .filter((t) => input.typeKeys.includes(t.key))
