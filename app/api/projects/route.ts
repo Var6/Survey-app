@@ -1,4 +1,4 @@
-import { json, handleError, requireFinance, readJson } from "@/lib/api";
+import { json, handleError, requireFinance, requireRoles, readJson } from "@/lib/api";
 import {
   projectsCol,
   ledgerCol,
@@ -9,9 +9,19 @@ import { publicProject } from "@/lib/serialize";
 
 export async function GET() {
   try {
-    await requireFinance();
+    // MIS and PM need the project list to assign staff (Users screen) but not the money:
+    // they get id, name and code only. Finance roles get everything.
+    const viewer = await requireRoles("director", "accountant", "mis", "programme_manager");
     const projects = await projectsCol();
     const list = await projects.find({}).sort({ createdAt: -1 }).toArray();
+    if (viewer.role === "mis" || viewer.role === "programme_manager") {
+      return json({
+        projects: list.map((p) => {
+          const full = publicProject(p);
+          return { id: full.id, name: full.name, code: full.code };
+        }),
+      });
+    }
     return json({ projects: list.map(publicProject) });
   } catch (e) {
     return handleError(e);
