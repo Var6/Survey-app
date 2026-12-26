@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/client";
 import { useSettlements } from "@/lib/useSettlements";
 import { REFERRALS, STATUSES, detailFields, supportTypesFor } from "@/lib/support/schema";
 import { Field, inputCls } from "./case-ui";
+import { EvidenceField, type UploadedFile } from "./EvidenceField";
 
 export interface SupportFormValues {
   supportDate: string;
@@ -14,6 +15,7 @@ export interface SupportFormValues {
   phone: string;
   supportTypes: string[];
   details: Record<string, string>;
+  photoFiles: UploadedFile[];
   photoLinks: string;
   status: "" | "complete" | "follow_up_required";
   remarks: string;
@@ -21,7 +23,7 @@ export interface SupportFormValues {
 
 export const emptySupport = (today: string): SupportFormValues => ({
   supportDate: today, settlementCode: "", referral: "", beneficiaryName: "", phone: "",
-  supportTypes: [], details: {}, photoLinks: "", status: "", remarks: "",
+  supportTypes: [], details: {}, photoFiles: [], photoLinks: "", status: "", remarks: "",
 });
 
 const STEPS = [
@@ -63,6 +65,7 @@ export default function SupportForm({
   const [step, setStep] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
   const set = <K extends keyof SupportFormValues>(k: K, val: SupportFormValues[K]) => setV((p) => ({ ...p, [k]: val }));
@@ -187,10 +190,8 @@ export default function SupportForm({
 
           {step === 2 && (
             <>
-              <Field label={T("Photo / proof — Google Drive link(s)", "फ़ोटो / सबूत — Google Drive लिंक")}>
-                <textarea className={inputCls} rows={3} value={v.photoLinks} onChange={(e) => set("photoLinks", e.target.value)} placeholder="https://drive.google.com/…  (one per line)" />
-              </Field>
-              <p className="-mt-2 text-xs text-zinc-400">{hi ? "Drive में फ़ाइल डालकर ‘Anyone with the link’ करें और लिंक चिपकाएँ। · " : ""}Only Google Drive / Photos links are accepted.</p>
+              <EvidenceField label={T("Photo / proof", "फ़ोटो / सबूत")} files={v.photoFiles} links={v.photoLinks} onFiles={(f) => set("photoFiles", f)} onLinks={(x) => set("photoLinks", x)} onBusy={setUploading} hi={hi} />
+              <p className="-mt-2 text-xs text-zinc-400">{hi ? "फ़ोटो या PDF चुनें, या Drive लिंक चिपकाएँ (‘Anyone with the link’)। · " : ""}Upload a photo or PDF (4 MB max for a PDF), or paste a Google Drive link shared with “Anyone with the link”.</p>
               <fieldset>
                 <legend className="mb-1 text-xs font-medium text-zinc-500">{T("Status *", "स्थिति *")}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -223,8 +224,8 @@ export default function SupportForm({
           {step < 2 ? (
             <button type="button" onClick={next} className="ml-auto rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">{hi ? "आगे · Next" : "Next"} →</button>
           ) : (
-            <button type="button" onClick={submit} disabled={busy} className="ml-auto rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
-              {busy ? "…" : submitLabel ?? (editId ? "Save changes" : hi ? "जमा करें · Submit" : "Submit")}
+            <button type="button" onClick={submit} disabled={busy || uploading} className="ml-auto rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
+              {busy ? "…" : uploading ? (hi ? "अपलोड हो रहा है… · Uploading…" : "Uploading…") : submitLabel ?? (editId ? "Save changes" : hi ? "जमा करें · Submit" : "Submit")}
             </button>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { labelText, type Field } from "@/lib/questionnaire";
-import { variantForAuthorRole } from "@/lib/monthly/variants";
+import { filesAnswer, variantForAuthorRole } from "@/lib/monthly/variants";
 import { SETTLEMENT_BY_CODE } from "@/lib/questionnaire/settlements";
 import type { MonthlyReportDoc } from "@/lib/models";
 import { monthKey, monthLabel } from "@/lib/monthly/month";
@@ -161,9 +161,10 @@ export default function MonthlyReportPrint({
             const f = it as Field;
             if (f.type === "note") return null;
             const value = answered(f);
-            return value ? { key: f.name, label: labelText(f.label), value } : null;
+            const files = filesAnswer(data, f);
+            return value || files.length ? { key: f.name, label: labelText(f.label), value, files } : null;
           })
-          .filter(Boolean) as { key: string; label: string; value: string }[];
+          .filter(Boolean) as { key: string; label: string; value: string | null; files: { key: string; url: string; name: string }[] }[];
         if (rows.length === 0) return null;
         return (
           <section key={section.id} className="mb-4 break-inside-avoid">
@@ -177,7 +178,22 @@ export default function MonthlyReportPrint({
               {rows.map((r) => (
                 <div key={r.key} className="break-inside-avoid text-sm">
                   <dt className="text-xs text-zinc-600">{r.label}</dt>
-                  <dd className="whitespace-pre-wrap font-medium">{r.value}</dd>
+                  {r.value && <dd className="whitespace-pre-wrap font-medium">{r.value}</dd>}
+                  {r.files.length > 0 && (
+                    <dd className="mt-1 flex flex-wrap gap-2">
+                      {r.files.map((x) => (
+                        <a key={x.key} href={x.url} className="w-28 text-[10px] text-teal-800 underline">
+                          {/\.pdf$/i.test(x.key) ? (
+                            <span className="flex h-20 w-28 items-center justify-center rounded border border-zinc-300 text-xs font-bold text-red-700">PDF</span>
+                          ) : (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={x.url} alt="" className="h-20 w-28 rounded border border-zinc-300 object-cover" />
+                          )}
+                          <span className="block truncate">{x.name}</span>
+                        </a>
+                      ))}
+                    </dd>
+                  )}
                 </div>
               ))}
             </dl>

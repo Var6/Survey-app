@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
  * The mobiliser's content column. Forms stay narrow (easy to fill on a phone);
  * the dashboard and table pages get the same full width the office roles have.
  */
-const WIDE = ["/cm", "/cm/dashboard", "/cm/groups", "/cm/camp-reports"];
+const WIDE = ["/cm", "/cm/groups", "/cm/camp-reports"];
 
 export default function CmMain({ children }: { children: React.ReactNode }) {
   const path = usePathname() || "";

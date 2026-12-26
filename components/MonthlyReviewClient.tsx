@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/client";
 import { labelText, type Field } from "@/lib/questionnaire";
-import { variantForAuthorRole } from "@/lib/monthly/variants";
+import { filesAnswer, variantForAuthorRole } from "@/lib/monthly/variants";
 import { isFileableMonth, monthKey, monthLabel } from "@/lib/monthly/month";
 import { canChangeMonth, canOfficeEdit } from "@/lib/monthly/access";
 import { istDateTimeLabel, istParts } from "@/lib/time";
@@ -15,6 +15,7 @@ import MonthlyReportForm from "@/components/MonthlyReportForm";
 import MonthlyChangeMonth from "@/components/MonthlyChangeMonth";
 import SettlementControl from "@/components/SettlementControl";
 import CaseStatsTable from "@/components/CaseStatsTable";
+import { EvidenceView } from "@/components/EvidenceField";
 
 interface Report {
   id: string;
@@ -362,9 +363,10 @@ export default function MonthlyReviewClient({
             .map((f) => {
               const field = f as Field;
               const v = display(field, sel.data[field.name]);
-              return v ? { label: labelText(field.label), value: v } : null;
+              const files = filesAnswer(sel.data, field);
+              return v || files.length ? { label: labelText(field.label), value: v, files } : null;
             })
-            .filter(Boolean) as { label: string; value: string }[];
+            .filter(Boolean) as { label: string; value: string | null; files: { key: string; url: string; name: string }[] }[];
           if (!items.length) return null;
           return (
             <Card key={section.id}>
@@ -375,9 +377,16 @@ export default function MonthlyReviewClient({
                 {items.map((r) => (
                   <div key={r.label} className="text-sm">
                     <dt className="text-zinc-500">{r.label}</dt>
-                    <dd className="whitespace-pre-wrap font-medium text-zinc-800 dark:text-zinc-200">
-                      {r.value}
-                    </dd>
+                    {r.value && (
+                      <dd className="whitespace-pre-wrap font-medium text-zinc-800 dark:text-zinc-200">
+                        {r.value}
+                      </dd>
+                    )}
+                    {r.files.length > 0 && (
+                      <dd className="mt-1">
+                        <EvidenceView label="Uploaded files" files={r.files} links={[]} />
+                      </dd>
+                    )}
                   </div>
                 ))}
               </dl>

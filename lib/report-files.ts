@@ -32,6 +32,10 @@ export function parseFiles(raw: unknown, label: string): ReportFile[] {
   return out;
 }
 
+/** One export cell: uploaded file URLs, then pasted links, one per line. */
+export const evidenceCell = (files: { url: string }[] | undefined, links: string[] | undefined) =>
+  [...(files || []).map((f) => f.url), ...(links || [])].join("\n");
+
 /** Office roles may file for a CM: they pick the mobiliser. A CM always files as themselves. */
 export async function resolveMobiliser(
   user: Pick<UserDoc, "_id" | "role" | "name">,

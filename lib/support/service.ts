@@ -18,6 +18,7 @@ import { isCmsCase, loadCase, recordFollowup, requestClosure } from "@/lib/cases
 import { clip } from "@/lib/schedule";
 import { istToday, isDateStr } from "@/lib/time";
 import { parseLinks } from "@/lib/meeting-records";
+import { parseFiles } from "@/lib/report-files";
 import { getSettlement } from "@/lib/settlements";
 import { REFERRAL_BY_KEY, detailFields, supportTypesFor, typeLabels } from "./schema";
 import { matchRecord } from "./match";
@@ -61,6 +62,7 @@ export interface SupportInput {
   phone?: unknown;
   supportTypes?: unknown;
   details?: unknown;
+  photoFiles?: unknown;
   photoLinks?: unknown;
   status?: unknown;
   remarks?: unknown;
@@ -126,6 +128,7 @@ export async function cleanInput(input: SupportInput) {
     supportTypes,
     supportTypeLabels: typeLabels(referral.key, supportTypes),
     details,
+    photoFiles: parseFiles(input.photoFiles, "Photo"),
     photoLinks: parseLinks(input.photoLinks, "Photo"),
     status,
     remarks: clip(input.remarks, 3000) || undefined,

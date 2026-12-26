@@ -6,7 +6,8 @@ import { notifyRoles } from "@/lib/notifications";
 import { audit } from "@/lib/audit";
 import { clip } from "@/lib/schedule";
 import { istToday } from "@/lib/time";
-import { parseLinks } from "@/lib/meeting-records";
+import { noEvidence, parseLinks } from "@/lib/meeting-records";
+import { parseFiles } from "@/lib/report-files";
 import {
   buildVisitFilter,
   checkVisitDate,
@@ -45,7 +46,7 @@ export async function GET(req: Request) {
           { $sort: { n: -1 } },
         ])
         .toArray(),
-      col.countDocuments({ $and: [filter, { photoLinks: { $size: 0 } }] }),
+      col.countDocuments({ $and: [filter, noEvidence("photoFiles", "photoLinks")] }),
     ]);
     return json({
       records: docs.map(publicVisitRecord),
@@ -87,6 +88,7 @@ export async function POST(req: Request) {
       visitedType,
       stakeholderNames: clip(body.stakeholderNames, 400) || undefined,
       discussion: cleanDiscussion(body.discussion),
+      photoFiles: parseFiles(body.photoFiles, "Photo"),
       photoLinks: parseLinks(body.photoLinks, "Photo"),
       remarks: clip(body.remarks, 4000) || undefined,
       ...contacts,

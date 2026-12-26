@@ -2,11 +2,10 @@ import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
 import { visitRecordsCol } from "@/lib/models";
 import { buildVisitFilter, visitedTypeLabel } from "@/lib/visit-records";
+import { csvCell, evidenceCell } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
-
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
 
 /** Excel (default) or CSV of the visit reports matching the current filters. */
 export async function GET(req: Request) {
@@ -25,12 +24,12 @@ export async function GET(req: Request) {
     const head = [
       "Date of visit", "Community", "Visited", "People met", "What was discussed",
       "School", "Principal", "Principal phone", "ASHA", "ASHA phone", "ANM", "ANM phone",
-      "Health facility", "Doctor", "Doctor phone", "Photo links", "Remarks", "Filed by", "Filed on",
+      "Health facility", "Doctor", "Doctor phone", "Photos", "Remarks", "Filed by", "Filed on",
     ];
     const rows = docs.map((d) => [
       d.visitDate, d.communityName, visitedTypeLabel(d.visitedType), d.stakeholderNames || "", d.discussion,
       d.schoolName || "", d.principalName || "", d.principalPhone || "", d.ashaName || "", d.ashaPhone || "", d.anmName || "", d.anmPhone || "",
-      d.facilityName || "", d.doctorName || "", d.doctorPhone || "", (d.photoLinks || []).join("\n"), d.remarks || "", filed(d), when(d),
+      d.facilityName || "", d.doctorName || "", d.doctorPhone || "", evidenceCell(d.photoFiles, d.photoLinks), d.remarks || "", filed(d), when(d),
     ]);
     const stamp = p.get("from") || p.get("to") ? `${p.get("from") || "start"}_to_${p.get("to") || "today"}` : new Date().toISOString().slice(0, 10);
     const common = { "Cache-Control": "no-store", "X-Total-Rows": String(rows.length) };

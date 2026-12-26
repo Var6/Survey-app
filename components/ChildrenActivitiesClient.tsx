@@ -16,8 +16,8 @@ interface Rec {
   settlementCode: string;
   communityName: string;
   childName: string | null;
-  childAge: number;
-  parentName: string;
+  childAge: number | null;
+  parentName: string | null;
   phone: string | null;
   photoFiles: UploadedFile[];
   photoLinks: string[];
@@ -42,9 +42,6 @@ interface FormState {
   activityDate: string;
   settlementCode: string;
   cmId: string;
-  childName: string;
-  childAge: string;
-  parentName: string;
   phone: string;
   photoFiles: UploadedFile[];
   photoLinks: string;
@@ -53,13 +50,13 @@ interface FormState {
   remarks: string;
 }
 const EMPTY: FormState = {
-  activityDate: "", settlementCode: "", cmId: "", childName: "", childAge: "", parentName: "", phone: "",
+  activityDate: "", settlementCode: "", cmId: "", phone: "",
   photoFiles: [], photoLinks: "", attendanceFiles: [], attendanceLinks: "", remarks: "",
 };
 const todayStr = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const fromRec = (r: Rec): FormState => ({
-  activityDate: r.activityDate, settlementCode: r.settlementCode, cmId: r.cmId, childName: r.childName ?? "",
-  childAge: String(r.childAge), parentName: r.parentName, phone: r.phone ?? "",
+  activityDate: r.activityDate, settlementCode: r.settlementCode, cmId: r.cmId,
+  phone: r.phone ?? "",
   photoFiles: r.photoFiles, photoLinks: r.photoLinks.join("\n"), attendanceFiles: r.attendanceFiles,
   attendanceLinks: r.attendanceLinks.join("\n"), remarks: r.remarks ?? "",
 });
@@ -219,11 +216,10 @@ export default function ChildrenActivitiesClient({ mode, canDelete = false }: { 
               <button onClick={() => setOpen(r)} className="block w-full rounded-xl border border-zinc-200 bg-white p-4 text-left transition hover:border-teal-400 dark:border-zinc-800 dark:bg-zinc-950">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-zinc-900 dark:text-zinc-50">{r.communityName}</span>
-                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-950/40 dark:text-teal-300">Age {r.childAge}</span>
                   <span className="text-xs text-zinc-400">{formatDate(r.activityDate)}</span>
                 </div>
                 <p className="mt-1 text-xs font-medium text-indigo-700 dark:text-indigo-300">
-                  {[r.childName && `Child: ${r.childName}`, `Parent: ${r.parentName}`, r.phone].filter(Boolean).join(" · ")}
+                  {[r.childName && `Child: ${r.childName}`, r.parentName && `Parent: ${r.parentName}`, r.phone].filter(Boolean).join(" · ")}
                 </p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                   {staff && <span>{r.cmName}</span>}
@@ -294,7 +290,7 @@ function Detail({ r, staff, canDelete, onClose, onEdit, onDeleted }: { r: Rec; s
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 text-sm">
           {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-950/30 dark:text-red-300">{err}</p>}
           <Row label="Child's name" value={r.childName} />
-          <Row label="Child's age" value={String(r.childAge)} />
+          <Row label="Child's age" value={r.childAge == null ? null : String(r.childAge)} />
           <Row label="Parent's name" value={r.parentName} />
           <Row label="Phone" value={r.phone} />
           <EvidenceView label="Group photo" files={r.photoFiles} links={r.photoLinks} />
@@ -371,9 +367,6 @@ function RecordForm({ id, initial, staff, settlements, cms, onClose, onSaved }: 
             </Field>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <Field label={L("बच्चे का नाम", "Child's name")}><input className={inputCls} value={v.childName} onChange={(e) => set("childName", e.target.value)} maxLength={200} /></Field>
-            <Field label={L("बच्चे की उम्र", "Child's age", true)}><input type="number" inputMode="numeric" min={0} max={25} className={inputCls} value={v.childAge} onChange={(e) => set("childAge", e.target.value)} required /></Field>
-            <Field label={L("अभिभावक का नाम", "Parent's name", true)}><input className={inputCls} value={v.parentName} onChange={(e) => set("parentName", e.target.value)} maxLength={200} required /></Field>
             <Field label={L("फ़ोन नंबर", "Phone number")}><input type="tel" className={inputCls} value={v.phone} onChange={(e) => set("phone", e.target.value)} maxLength={30} /></Field>
           </div>
           <EvidenceField label={L("ग्रुप फ़ोटो", "Group photo")} files={v.photoFiles} links={v.photoLinks} onFiles={(f) => set("photoFiles", f)} onLinks={(x) => set("photoLinks", x)} hi={hi} />

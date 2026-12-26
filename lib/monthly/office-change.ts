@@ -13,7 +13,7 @@ import { canChangeMonth, canOfficeEdit } from "./access";
 import { computeMonthlyDashboard, monthFromKey } from "./dashboard";
 import { deadlineFor, isLate } from "./deadline";
 import { isFileableMonth, isMonthKey, monthKey, monthLabel } from "./month";
-import { monthlyReportId, variantForAuthorRole, type MonthlyVariant } from "./variants";
+import { fileAnswerKeys, monthlyReportId, variantForAuthorRole, type MonthlyVariant } from "./variants";
 
 /* Office corrections to a monthly report: MIS and the Director fixing the
    answers of a report that was handed in, or moving a report to the month of
@@ -84,6 +84,8 @@ function variantFieldNames(variant: MonthlyVariant): Set<string> {
       else if (item.type !== "note") names.add(item.name);
     }
   }
+  // Uploaded photos / PDFs of a question (validated by the route before this runs).
+  for (const k of fileAnswerKeys(variant).keys()) names.add(k);
   return names;
 }
 

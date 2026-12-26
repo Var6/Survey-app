@@ -8,6 +8,7 @@ import { PageHeaderBroadcast } from "./PageHeader";
 import Pagination from "./Pagination";
 import { Field, inputCls } from "./case-ui";
 import CampPatientsClient from "./CampPatientsClient";
+import { EvidenceField, EvidenceView, type UploadedFile } from "./EvidenceField";
 import { Icon } from "./icons";
 
 interface Rec {
@@ -19,8 +20,10 @@ interface Rec {
   typeLabel: string;
   kind: "meeting" | "camp";
   topic: string;
+  attendanceFiles: UploadedFile[];
   attendanceLinks: string[];
   totalParticipants: number | null;
+  photoFiles: UploadedFile[];
   photoLinks: string[];
   remarks: string | null;
   stakeholderType: string | null;
@@ -54,7 +57,9 @@ interface FormState {
   typeKey: string;
   topic: string;
   totalParticipants: string;
+  attendanceFiles: UploadedFile[];
   attendanceLinks: string;
+  photoFiles: UploadedFile[];
   photoLinks: string;
   remarks: string;
   stakeholderType: string;
@@ -63,7 +68,7 @@ interface FormState {
 }
 const EMPTY: FormState = {
   meetingDate: "", settlementCode: "", typeKey: "", topic: "", totalParticipants: "",
-  attendanceLinks: "", photoLinks: "", remarks: "", stakeholderType: "", stakeholderName: "", participantNotes: "",
+  attendanceFiles: [], attendanceLinks: "", photoFiles: [], photoLinks: "", remarks: "", stakeholderType: "", stakeholderName: "", participantNotes: "",
 };
 
 /** The two forms share one screen; only the wording and a few fields differ. */
@@ -344,8 +349,8 @@ export default function MeetingRecordsClient({
                 <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-300">{r.topic}</p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                   {staff && <span>{r.cmName ? `${r.cmName}${r.cmInferred ? " (community CM)" : ""}` : r.source === "import" ? "Imported from Google Form" : "—"}</span>}
-                  <span className={r.attendanceLinks.length ? "" : "font-semibold text-amber-600"}>{r.attendanceLinks.length ? `${r.attendanceLinks.length} attendance sheet${r.attendanceLinks.length > 1 ? "s" : ""}` : "no attendance sheet"}</span>
-                  <span className={r.photoLinks.length ? "" : "font-semibold text-amber-600"}>{r.photoLinks.length ? `${r.photoLinks.length} photo link${r.photoLinks.length > 1 ? "s" : ""}` : "no photo"}</span>
+                  <span className={nAtt(r) ? "" : "font-semibold text-amber-600"}>{nAtt(r) ? `${nAtt(r)} attendance ${r.kind === "camp" ? "photo" : "sheet"}${nAtt(r) > 1 ? "s" : ""}` : `no attendance ${r.kind === "camp" ? "photo" : "sheet"}`}</span>
+                  <span className={nPhoto(r) ? "" : "font-semibold text-amber-600"}>{nPhoto(r) ? `${nPhoto(r)} photo${nPhoto(r) > 1 ? "s" : ""}` : "no photo"}</span>
                 </p>
               </button>
               {r.kind === "camp" && (
@@ -370,8 +375,9 @@ export default function MeetingRecordsClient({
           onEdit={() => {
             setForm({ id: open.id, values: {
               meetingDate: open.meetingDate, settlementCode: open.settlementCode ?? "", typeKey: open.typeKey, topic: open.topic,
-              totalParticipants: open.totalParticipants == null ? "" : String(open.totalParticipants), attendanceLinks: open.attendanceLinks.join("\n"),
-              photoLinks: open.photoLinks.join("\n"), remarks: open.remarks ?? "",
+              totalParticipants: open.totalParticipants == null ? "" : String(open.totalParticipants),
+              attendanceFiles: open.attendanceFiles, attendanceLinks: open.attendanceLinks.join("\n"),
+              photoFiles: open.photoFiles, photoLinks: open.photoLinks.join("\n"), remarks: open.remarks ?? "",
               stakeholderType: open.stakeholderType ?? "", stakeholderName: open.stakeholderName ?? "", participantNotes: open.participantNotes ?? "",
             } });
             closeDetail();
@@ -417,26 +423,9 @@ export default function MeetingRecordsClient({
   );
 }
 
-function LinkList({ label, links }: { label: string; links: string[] }) {
-  return (
-    <div>
-      <p className="text-xs font-medium text-zinc-400">{label}</p>
-      {links.length === 0 ? (
-        <p className="text-sm font-semibold text-amber-600">Not added</p>
-      ) : (
-        <ul className="mt-1 space-y-1">
-          {links.map((l, i) => (
-            <li key={l}>
-              <a href={l} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-teal-600 underline dark:text-teal-400">
-                Open {label.toLowerCase()} {links.length > 1 ? i + 1 : ""} ↗
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+/** Uploaded files + pasted links in one evidence field (old records have no files array). */
+const nAtt = (r: Rec) => (r.attendanceFiles?.length ?? 0) + r.attendanceLinks.length;
+const nPhoto = (r: Rec) => (r.photoFiles?.length ?? 0) + r.photoLinks.length;
 
 function Detail({ r, staff, canDelete, cfg, onClose, onEdit, onDeleted, onViewDetails }: { r: Rec; staff: boolean; canDelete: boolean; cfg: (typeof CFG)[Kind]; onClose: () => void; onEdit: () => void; onDeleted: () => void; onViewDetails: () => void }) {
   const [err, setErr] = useState<string | null>(null);
@@ -464,8 +453,8 @@ function Detail({ r, staff, canDelete, cfg, onClose, onEdit, onDeleted, onViewDe
           <div><p className="text-xs font-medium text-zinc-400">{cfg.topicLabel}</p><p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-100">{r.topic}</p></div>
           {r.participantNotes && <div><p className="text-xs font-medium text-zinc-400">Doctors / members who took part</p><p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-100">{r.participantNotes}</p></div>}
           {r.remarks && <div><p className="text-xs font-medium text-zinc-400">Remarks</p><p className="whitespace-pre-wrap text-zinc-800 dark:text-zinc-100">{r.remarks}</p></div>}
-          <LinkList label={cfg.attLabel} links={r.attendanceLinks} />
-          <LinkList label="Group photo" links={r.photoLinks} />
+          <EvidenceView label={cfg.attLabel} files={r.attendanceFiles ?? []} links={r.attendanceLinks} />
+          <EvidenceView label="Group photo" files={r.photoFiles ?? []} links={r.photoLinks} />
           {r.kind === "camp" && <button onClick={onViewDetails} className="rounded-lg border border-teal-300 px-3.5 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/40">View details · patients</button>}
           <p className="text-xs text-zinc-400">Filed {formatDate(r.submittedAt)} by {r.cmName ?? (r.source === "import" ? "Google Form (imported)" : "—")}</p>
           {staff && (
@@ -493,9 +482,11 @@ function RecordForm({ kind, cfg, stakeTypes, onStakeTypesChanged, id, initial, s
 }) {
   const [v, setV] = useState<FormState>(initial);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const set = <K extends keyof FormState>(k: K, val: FormState[K]) => setV((p) => ({ ...p, [k]: val }));
   const hi = !staff;
+  const onUploading = (b: boolean) => setUploading((n) => Math.max(0, n + (b ? 1 : -1)));
 
   const addType = async () => {
     const label = window.prompt(`Name of the new ${cfg.noun} type:`);
@@ -570,13 +561,9 @@ function RecordForm({ kind, cfg, stakeTypes, onStakeTypesChanged, id, initial, s
             </>
           )}
           <Field label={hi ? `${cfg.topicLabelHi} · ${cfg.topicLabel} *` : `${cfg.topicLabel} *`}><textarea className={inputCls} rows={6} value={v.topic} onChange={(e) => set("topic", e.target.value)} required maxLength={8000} /></Field>
-          <Field label={hi ? `${cfg.attLabelHi} का Drive लिंक · ${cfg.attLabel} link(s)` : `${cfg.attLabel} link(s)`}>
-            <textarea className={inputCls} rows={2} value={v.attendanceLinks} onChange={(e) => set("attendanceLinks", e.target.value)} placeholder="https://drive.google.com/…  (one per line)" />
-          </Field>
-          <Field label={hi ? "ग्रुप फ़ोटो का Drive लिंक · Group photo link(s)" : "Group photo link(s)"}>
-            <textarea className={inputCls} rows={2} value={v.photoLinks} onChange={(e) => set("photoLinks", e.target.value)} placeholder="https://drive.google.com/…  (one per line)" />
-          </Field>
-          <p className="-mt-2 text-xs text-zinc-400">{hi ? "Drive में फ़ाइल खोलकर ‘Share → Anyone with the link’ करें, फिर लिंक यहाँ चिपकाएँ। · " : ""}Upload to Google Drive, share “Anyone with the link”, paste the link here. Only Google Drive / Photos links are accepted.</p>
+          <EvidenceField label={hi ? `${cfg.attLabelHi} · ${cfg.attLabel}` : cfg.attLabel} files={v.attendanceFiles} links={v.attendanceLinks} onFiles={(f) => set("attendanceFiles", f)} onLinks={(x) => set("attendanceLinks", x)} onBusy={onUploading} hi={hi} />
+          <EvidenceField label={hi ? "ग्रुप फ़ोटो · Group photo" : "Group photo"} files={v.photoFiles} links={v.photoLinks} onFiles={(f) => set("photoFiles", f)} onLinks={(x) => set("photoLinks", x)} onBusy={onUploading} hi={hi} />
+          <p className="-mt-2 text-xs text-zinc-400">{hi ? "फ़ोटो या PDF चुनें, या Drive लिंक चिपकाएँ (‘Anyone with the link’)। · " : ""}Upload a photo or PDF (4 MB max for a PDF), or paste a Google Drive link shared with “Anyone with the link”.</p>
           {kind === "camp" && (
             <Field label={hi ? "शामिल डॉक्टर / सदस्यों के नाम · Doctors / members who took part" : "Doctors / members who took part (names)"}>
               <textarea className={inputCls} rows={3} value={v.participantNotes} onChange={(e) => set("participantNotes", e.target.value)} maxLength={2000} />
@@ -585,7 +572,7 @@ function RecordForm({ kind, cfg, stakeTypes, onStakeTypesChanged, id, initial, s
           <Field label={hi ? "टिप्पणी · Remarks" : "Remarks"}><textarea className={inputCls} rows={3} value={v.remarks} onChange={(e) => set("remarks", e.target.value)} maxLength={4000} /></Field>
         </div>
         <div className="flex gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-          <button type="submit" disabled={busy} className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">{busy ? "Saving…" : id ? "Save changes" : hi ? "जमा करें · Submit" : "Add report"}</button>
+          <button type="submit" disabled={busy || uploading > 0} className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">{busy ? "Saving…" : uploading > 0 ? "Uploading…" : id ? "Save changes" : hi ? "जमा करें · Submit" : "Add report"}</button>
           <button type="button" onClick={onClose} className="rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium dark:border-zinc-700">Cancel</button>
         </div>
       </form>

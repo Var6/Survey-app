@@ -359,11 +359,12 @@ export const CM_MONTHLY_SECTIONS: Section[] = [
         qid: "CMM-P01",
         name: "photos_drive_link",
         label: {
-          en: "Google Drive folder link for this month's photos",
-          hi: "इस महीने की फोटो वाले Google Drive फोल्डर का लिंक",
+          en: "This month's photos — upload them, or paste the Google Drive folder link",
+          hi: "इस महीने की फोटो — अपलोड करें, या Google Drive फोल्डर का लिंक चिपकाएँ",
         },
         type: "text",
-        note: "फोल्डर को 'Anyone with the link can view' पर सेट करें, वरना टीम फोटो नहीं देख पाएगी। / Set the folder to “Anyone with the link can view”.",
+        filesKey: "photos_files",
+        note: "Drive लिंक हो तो फोल्डर को 'Anyone with the link can view' पर सेट करें, वरना टीम फोटो नहीं देख पाएगी। / For a Drive link, set the folder to “Anyone with the link can view”.",
       },
       {
         qid: "CMM-P02",

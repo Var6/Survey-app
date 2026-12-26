@@ -11,6 +11,8 @@ import { publicMonthlyReport } from "@/lib/serialize";
 import { monthOf, computeMonthlyDashboard } from "@/lib/monthly/dashboard";
 import { canOfficeEdit } from "@/lib/monthly/access";
 import { officeEditReport, OfficeChangeError } from "@/lib/monthly/office-change";
+import { fileAnswerKeys, variantForAuthorRole } from "@/lib/monthly/variants";
+import { parseFiles } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 
@@ -20,6 +22,19 @@ function oid(id: string): ObjectId | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Answers that hold uploaded files must be files this app stored under
+ * "reports/" (parseFiles: same rule as the other report forms). Returns the
+ * answers with those lists cleaned; throws 400 on a bad entry.
+ */
+function cleanFileAnswers(doc: MonthlyReportDoc, data: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...data };
+  for (const k of fileAnswerKeys(variantForAuthorRole(doc.authorRole)).keys()) {
+    if (k in out) out[k] = parseFiles(out[k], "Photos");
+  }
+  return out;
 }
 
 const isOwner = (user: UserDoc, doc: MonthlyReportDoc) =>
@@ -117,6 +132,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         settlements?: SettlementStatus[];
       }>(req);
       if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
+      if (body.data && typeof body.data === "object" && !Array.isArray(body.data)) {
+        body.data = cleanFileAnswers(doc, body.data);
+      }
       try {
         const updated = await officeEditReport(user, doc, body);
         const author = await (await usersCol()).findOne(
@@ -149,7 +167,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
 
     const set: Record<string, unknown> = { updatedAt: new Date() };
-    if (body.data && typeof body.data === "object") set.data = body.data;
+    if (body.data && typeof body.data === "object" && !Array.isArray(body.data)) set.data = cleanFileAnswers(doc, body.data);
     if (Array.isArray(body.settlements)) set.settlements = body.settlements;
     if (body.certification && typeof body.certification === "object")
       set.certification = body.certification;

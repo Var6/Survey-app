@@ -1,4 +1,4 @@
-import { ObjectId, type Filter } from "mongodb";
+import { ObjectId, type Document, type Filter } from "mongodb";
 import { HttpError } from "./api";
 import type { MeetingRecordDoc, UserDoc } from "./models";
 import { isDateStr } from "./time";
@@ -38,6 +38,16 @@ export function parseLinks(raw: unknown, label: string): string[] {
   }
   return links;
 }
+
+/**
+ * Mongo filter: no uploaded file AND no link in one evidence field. Matching
+ * on ".0" also catches records made before the files array existed.
+ * (Kept here, free of server-only imports: scripts load this file.)
+ */
+export const noEvidence = (filesField: string, linksField: string): Document => ({
+  [`${filesField}.0`]: { $exists: false },
+  [`${linksField}.0`]: { $exists: false },
+});
 
 export type RecordKind = "meeting" | "camp";
 export const kindOf = (v: unknown): RecordKind => (v === "camp" ? "camp" : "meeting");
@@ -100,7 +110,7 @@ export function buildRecordFilter(
     }
   }
   if (p.get("evidence") === "missing") {
-    and.push({ $or: [{ attendanceLinks: { $size: 0 } }, { photoLinks: { $size: 0 } }] });
+    and.push({ $or: [noEvidence("attendanceFiles", "attendanceLinks"), noEvidence("photoFiles", "photoLinks")] });
   }
   const q = (p.get("q") || "").trim();
   if (q) {

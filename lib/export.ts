@@ -416,7 +416,13 @@ export async function buildDailyReportsWorkbook(
 
 function flatCell(v: unknown): string {
   if (v === null || v === undefined) return "";
-  if (Array.isArray(v)) return v.map(String).join(", ");
+  if (Array.isArray(v)) {
+    // Uploaded files ({key,url,name}) export as their URLs, one per line.
+    if (v.length && v.every((x) => x && typeof x === "object" && typeof (x as { url?: unknown }).url === "string")) {
+      return v.map((x) => (x as { url: string }).url).join("\n");
+    }
+    return v.map(String).join(", ");
+  }
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }

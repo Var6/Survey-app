@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       "Group photo", "Attendance sheet", "Remarks", "Filed on",
     ];
     const rows = docs.map((d) => [
-      d.activityDate, d.communityName, d.cmName, d.childName || "", String(d.childAge), d.parentName, d.phone || "",
+      d.activityDate, d.communityName, d.cmName, d.childName || "", d.childAge == null ? "" : String(d.childAge), d.parentName || "", d.phone || "",
       links(d.photoFiles, d.photoLinks), links(d.attendanceFiles, d.attendanceLinks), d.remarks || "", when(d),
     ]);
     const stamp = p.get("from") || p.get("to") ? `${p.get("from") || "start"}_to_${p.get("to") || "today"}` : new Date().toISOString().slice(0, 10);

@@ -292,9 +292,10 @@ export const MONTHLY_SECTIONS: Section[] = [
       {
         qid: "photos_drive_link",
         name: "photos_drive_link",
-        label: { en: "Google Drive folder link for this month's group photos" },
+        label: { en: "This month's group photos — upload them, or paste the Google Drive folder link" },
         type: "text",
-        note: "Set the folder to “Anyone with the link can view” so the team and funder can open it.",
+        filesKey: "photos_files",
+        note: "For a Drive link, set the folder to “Anyone with the link can view” so the team and funder can open it.",
       },
       {
         qid: "photos_activities",

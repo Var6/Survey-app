@@ -155,9 +155,10 @@ export const MIS_MONTHLY_SECTIONS: Section[] = [
       {
         qid: "MISM-P01",
         name: "photos_drive_link",
-        label: { en: "Google Drive folder link for this month's photos and evidence" },
+        label: { en: "This month's photos and evidence — upload them, or paste the Google Drive folder link" },
         type: "text",
-        note: "Set the folder to “Anyone with the link can view” so the team can open it.",
+        filesKey: "photos_files",
+        note: "For a Drive link, set the folder to “Anyone with the link can view” so the team can open it.",
       },
       {
         qid: "MISM-P02",

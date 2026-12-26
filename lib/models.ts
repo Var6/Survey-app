@@ -602,7 +602,8 @@ export interface MeetingDoc {
  * A community meeting that HAS happened — the record the Community Mobilisers
  * used to fill in on a Google Form. Office roles (MIS, Programme Manager,
  * Director) read and correct every record; a CM adds records and sees their own.
- * Photos and attendance sheets are Google Drive links, not uploads.
+ * Photos and attendance sheets may be uploaded files, Google Drive links, or
+ * both. The *Files arrays are missing on records made before uploads existed.
  */
 export interface MeetingRecordDoc {
   _id?: ObjectId;
@@ -621,9 +622,11 @@ export interface MeetingRecordDoc {
   typeKey: string;
   typeLabel: string;
   topic: string;
+  attendanceFiles?: ReportFile[];
   attendanceLinks: string[];
   /** Missing on a few imported camp rows where the form held names, not a count. */
   totalParticipants?: number;
+  photoFiles?: ReportFile[];
   photoLinks: string[];
   remarks?: string;
   /** Camp reports: who supported the camp (Government, NGO …) and which organisation. */
@@ -710,7 +713,8 @@ export interface SupportRecordDoc {
   supportTypeLabels: string[];
   /** Answers to the referral-specific page of the form (facility, school …), by field key. */
   details: Record<string, string>;
-  /** Proof photos / scans: Google Drive links. */
+  /** Proof photos / scans: uploaded files (missing on older records) and Google Drive links. */
+  photoFiles?: ReportFile[];
   photoLinks: string[];
   status: "complete" | "follow_up_required";
   remarks?: string;
@@ -754,6 +758,8 @@ export interface VisitRecordDoc {
   /** "Meet stakeholder name" — whoever the CM met (school form). */
   stakeholderNames?: string;
   discussion: string;
+  /** Uploaded photos / PDFs. Missing on records made before uploads existed. */
+  photoFiles?: ReportFile[];
   photoLinks: string[];
   remarks?: string;
   // School
@@ -828,8 +834,9 @@ export interface ChildrenActivityDoc {
   settlementCode: string;
   communityName: string;
   childName?: string;
-  childAge: number;
-  parentName: string;
+  /** No longer asked (Dec 2026); kept on older records. */
+  childAge?: number;
+  parentName?: string;
   /** As typed, trimmed. */
   phone?: string;
   photoFiles: ReportFile[];

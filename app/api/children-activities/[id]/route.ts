@@ -7,7 +7,7 @@ import { clip, oidOr400 } from "@/lib/schedule";
 import { istToday } from "@/lib/time";
 import { parseLinks } from "@/lib/meeting-records";
 import { checkReportDate, parseFiles, resolveMobiliser } from "@/lib/report-files";
-import { cleanParentName, cleanPhone, parseChildAge } from "@/lib/children-activities";
+import { cleanPhone } from "@/lib/children-activities";
 
 export const runtime = "nodejs";
 
@@ -56,20 +56,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       set.cmId = m.cmId;
       set.cmName = m.cmName;
       changed.push("cmId");
-    }
-    if (body.childName !== undefined) {
-      const v = clip(body.childName, 200);
-      if (v) set.childName = v;
-      else unset.childName = "";
-      changed.push("childName");
-    }
-    if (body.childAge !== undefined) {
-      set.childAge = parseChildAge(body.childAge);
-      changed.push("childAge");
-    }
-    if (body.parentName !== undefined) {
-      set.parentName = cleanParentName(body.parentName);
-      changed.push("parentName");
     }
     if (body.phone !== undefined) {
       const v = cleanPhone(body.phone);

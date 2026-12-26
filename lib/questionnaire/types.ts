@@ -71,6 +71,12 @@ export interface Field {
   /** enumerator/developer note shown as helper text */
   note?: string;
   defaultValue?: unknown;
+  /**
+   * Monthly reports: this question also takes uploaded photos / PDFs, stored
+   * as {key,url,name}[] under this answer key (next to the pasted link(s) in
+   * `name`). The form shows the upload button; the server validates the list.
+   */
+  filesKey?: string;
 }
 
 export interface RepeatGroup {

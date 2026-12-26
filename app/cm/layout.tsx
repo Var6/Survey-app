@@ -7,7 +7,6 @@ import CmMain from "@/components/CmMain";
 
 const NAV = [
   { href: "/cm", label: "Home" },
-  { href: "/cm/dashboard", label: "Dashboard" },
   { href: "/cm/surveys", label: "Surveys" },
   { href: "/cm/cases", label: "Cases" },
   { href: "/cm/support", label: "Support form" },

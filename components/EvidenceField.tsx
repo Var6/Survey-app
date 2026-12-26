@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { uploadReportFile } from "@/lib/image";
 import { Field, inputCls } from "./case-ui";
 
@@ -12,25 +12,41 @@ export interface UploadedFile {
 
 const isPdf = (f: UploadedFile) => /\.pdf$/i.test(f.name) || /\.pdf$/i.test(f.key);
 
+const subscribeOnline = (cb: () => void) => {
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+};
+/** Uploading needs the network; links can still be pasted offline. */
+const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+
 /**
  * A photo / attendance sheet: pick image or PDF files to upload, and/or paste
  * Google Drive links (one per line). Both end up on the record.
+ * `onBusy` tells the form an upload is running (so it can hold the submit).
+ * Offline, the upload button is disabled with a note; links still work.
  */
-export function EvidenceField({ label, files, links, onFiles, onLinks, hi }: {
+export function EvidenceField({ label, files, links, onFiles, onLinks, onBusy, hi }: {
   label: string;
   files: UploadedFile[];
   links: string;
   onFiles: (f: UploadedFile[]) => void;
   onLinks: (v: string) => void;
+  onBusy?: (busy: boolean) => void;
   hi: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const online = useOnline();
 
   const pick = async (list: FileList | null) => {
     if (!list?.length) return;
     setBusy(true);
+    onBusy?.(true);
     setErr(null);
     try {
       const added: UploadedFile[] = [];
@@ -40,6 +56,7 @@ export function EvidenceField({ label, files, links, onFiles, onLinks, hi }: {
       setErr(`${hi ? "अपलोड नहीं हुआ · " : ""}Upload failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
+      onBusy?.(false);
       if (ref.current) ref.current.value = "";
     }
   };
@@ -62,7 +79,7 @@ export function EvidenceField({ label, files, links, onFiles, onLinks, hi }: {
           ))}
           <button
             type="button"
-            disabled={busy || files.length >= 12}
+            disabled={busy || !online || files.length >= 12}
             onClick={() => ref.current?.click()}
             className="rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900"
           >
@@ -70,6 +87,7 @@ export function EvidenceField({ label, files, links, onFiles, onLinks, hi }: {
           </button>
           <input ref={ref} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => pick(e.target.files)} />
         </div>
+        {!online && <p className="text-xs text-amber-700 dark:text-amber-400">{hi ? "इंटरनेट नहीं है — फ़ाइल अपलोड के लिए नेटवर्क चाहिए। · " : ""}You are offline — uploading needs the internet. You can paste Drive links, or upload once you are back online.</p>}
         {err && <p className="text-xs text-red-600">{err}</p>}
         <textarea className={inputCls} rows={2} value={links} onChange={(e) => onLinks(e.target.value)} placeholder={`${hi ? "या Drive लिंक · " : ""}Or paste Google Drive link(s) — one per line`} />
       </div>

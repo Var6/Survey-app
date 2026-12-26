@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { clip, oidOr400 } from "@/lib/schedule";
 import { istToday } from "@/lib/time";
 import { TYPE_LIST, checkMeetingDate, cleanTopic, kindOf, parseLinks, parseParticipants } from "@/lib/meeting-records";
+import { parseFiles } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 
@@ -63,6 +64,14 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (body.totalParticipants !== undefined) {
       set.totalParticipants = parseParticipants(body.totalParticipants);
       changed.push("participants");
+    }
+    if (body.attendanceFiles !== undefined) {
+      set.attendanceFiles = parseFiles(body.attendanceFiles, "Attendance sheet");
+      changed.push("attendance files");
+    }
+    if (body.photoFiles !== undefined) {
+      set.photoFiles = parseFiles(body.photoFiles, "Group photo");
+      changed.push("photo files");
     }
     if (body.attendanceLinks !== undefined) {
       set.attendanceLinks = parseLinks(body.attendanceLinks, "Attendance sheet");

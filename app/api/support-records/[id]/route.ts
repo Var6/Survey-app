@@ -56,7 +56,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     // Field corrections: merge over the current values and re-validate the whole record.
     const merged = {
       supportDate: r.supportDate, settlementCode: r.settlementCode, referral: r.referral, beneficiaryName: r.beneficiaryName,
-      phone: r.phone, supportTypes: r.supportTypes, details: r.details, photoLinks: r.photoLinks, status: r.status, remarks: r.remarks,
+      phone: r.phone, supportTypes: r.supportTypes, details: r.details, photoFiles: r.photoFiles ?? [], photoLinks: r.photoLinks, status: r.status, remarks: r.remarks,
       ...Object.fromEntries(Object.entries(body).filter(([k]) => k !== "action" && k !== "caseId")),
     };
     // Changing the referral changes the page: drop answers and types that no longer apply unless re-sent.
@@ -66,7 +66,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
     const clean = await cleanInput(merged);
     if (clean.referral === "legal_aid" && r.caseId) throw new HttpError(400, "Unlink the case before changing this record to Legal Aid");
-    const changed = (Object.keys(clean) as (keyof typeof clean)[]).filter((k) => JSON.stringify(clean[k]) !== JSON.stringify((r as unknown as Record<string, unknown>)[k]));
+    // Older records have no photoFiles: treat that as an empty list, not a change.
+    const before = { ...r, photoFiles: r.photoFiles ?? [] } as unknown as Record<string, unknown>;
+    const changed = (Object.keys(clean) as (keyof typeof clean)[]).filter((k) => JSON.stringify(clean[k]) !== JSON.stringify(before[k]));
     if (!changed.length) throw new HttpError(400, "Nothing to change");
     await col.updateOne(
       { _id: r._id },

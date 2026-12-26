@@ -3,6 +3,7 @@ import { HttpError } from "./api";
 import type { UserDoc, VisitRecordDoc, VisitedType } from "./models";
 import { clip } from "./schedule";
 import { isDateStr } from "./time";
+import { noEvidence } from "./meeting-records";
 
 export const VISITED_TYPES: { key: VisitedType; label: string; hi: string }[] = [
   { key: "school", label: "School", hi: "स्कूल" },
@@ -93,7 +94,7 @@ export function buildVisitFilter(
       /* ignore a malformed id */
     }
   }
-  if (p.get("evidence") === "missing") and.push({ photoLinks: { $size: 0 } });
+  if (p.get("evidence") === "missing") and.push(noEvidence("photoFiles", "photoLinks"));
   const q = (p.get("q") || "").trim();
   if (q) {
     const re = { $regex: escapeRe(q), $options: "i" };

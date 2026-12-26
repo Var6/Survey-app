@@ -1,4 +1,4 @@
-import type { Section } from "@/lib/questionnaire";
+import { isRepeat, type Field, type Section } from "@/lib/questionnaire/types";
 import type { Role } from "@/lib/models";
 import { MONTHLY_SECTIONS, MONTHLY_CERTIFICATION } from "./schema";
 import {
@@ -108,6 +108,27 @@ export function variantForRole(role: Role): MonthlyVariant | null {
 
 export function variantForAuthorRole(role: Role | undefined): MonthlyVariant {
   return variantForRole(role || "programme_manager") ?? MONTHLY_VARIANTS.pm;
+}
+
+/** Answer keys that hold uploaded files (questions with `filesKey`), with the question label. */
+export function fileAnswerKeys(variant: MonthlyVariant): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const section of variant.sections)
+    for (const item of section.items)
+      if (!isRepeat(item) && item.filesKey) out.set(item.filesKey, item.label.en);
+  return out;
+}
+
+/** The uploaded files stored for a question, or none. Tolerates odd stored shapes. */
+export function filesAnswer(
+  data: Record<string, unknown> | undefined,
+  field: Pick<Field, "filesKey">
+): { key: string; url: string; name: string }[] {
+  const v = field.filesKey ? data?.[field.filesKey] : undefined;
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((f): f is { key: string; url: string; name?: string } => !!f && typeof f === "object" && typeof f.key === "string" && typeof f.url === "string")
+    .map((f) => ({ key: f.key, url: f.url, name: typeof f.name === "string" && f.name ? f.name : "file" }));
 }
 
 /** Report id for a month. CM reports are per-mobiliser, so they carry a suffix. */

@@ -2,10 +2,10 @@ import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
 import { supportRecordsCol } from "@/lib/models";
 import { buildSupportFilter } from "@/lib/support/query";
+import { csvCell, evidenceCell } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
 
 /** Excel (default) or CSV of the support records matching the current filters. */
 export async function GET(req: Request) {
@@ -18,12 +18,12 @@ export async function GET(req: Request) {
     if (total > MAX_ROWS) return json({ error: "Too many records for one file — narrow the dates." }, 413);
     const docs = await col.find(filter).sort({ supportDate: -1, _id: -1 }).toArray();
 
-    const head = ["Date", "Community", "Referral", "Beneficiary", "Phone", "Type of support", "Status", "Verification", "Case", "Household", "Photo links", "Remarks", "Details", "Community Mobiliser", "Source"];
+    const head = ["Date", "Community", "Referral", "Beneficiary", "Phone", "Type of support", "Status", "Verification", "Case", "Household", "Photos", "Remarks", "Details", "Community Mobiliser", "Source"];
     const rows = docs.map((d) => [
       d.supportDate, d.communityName, d.referralLabel, d.beneficiaryName, d.phone || "", d.supportTypeLabels.join(", "),
       d.status === "complete" ? "Complete" : "Follow-up required",
       d.verification === "not_needed" ? "" : d.verification,
-      d.caseCode || "", d.householdId || "", (d.photoLinks || []).join("\n"), d.remarks || "",
+      d.caseCode || "", d.householdId || "", evidenceCell(d.photoFiles, d.photoLinks), d.remarks || "",
       Object.entries(d.details || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join("; "),
       d.cmName ? `${d.cmName}${d.cmInferred ? " (from community)" : ""}` : "",
       d.source === "import" ? "Google Sheet" : "App",

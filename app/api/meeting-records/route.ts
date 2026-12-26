@@ -16,6 +16,7 @@ import {
   parseLinks,
   parseParticipants,
 } from "@/lib/meeting-records";
+import { parseFiles } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 
@@ -58,7 +59,12 @@ export async function GET(req: Request) {
               noEvidence: {
                 $sum: {
                   $cond: [
-                    { $or: [{ $eq: [{ $size: { $ifNull: ["$attendanceLinks", []] } }, 0] }, { $eq: [{ $size: { $ifNull: ["$photoLinks", []] } }, 0] }] },
+                    {
+                      $or: [
+                        { $eq: [{ $add: [{ $size: { $ifNull: ["$attendanceFiles", []] } }, { $size: { $ifNull: ["$attendanceLinks", []] } }] }, 0] },
+                        { $eq: [{ $add: [{ $size: { $ifNull: ["$photoFiles", []] } }, { $size: { $ifNull: ["$photoLinks", []] } }] }, 0] },
+                      ],
+                    },
                     1,
                     0,
                   ],
@@ -136,8 +142,10 @@ export async function POST(req: Request) {
       typeKey: type.key,
       typeLabel: type.label,
       topic: cleanTopic(body.topic),
+      attendanceFiles: parseFiles(body.attendanceFiles, kind === "camp" ? "Attendance photo" : "Attendance sheet"),
       attendanceLinks: parseLinks(body.attendanceLinks, "Attendance sheet"),
       totalParticipants: parseParticipants(body.totalParticipants),
+      photoFiles: parseFiles(body.photoFiles, "Group photo"),
       photoLinks: parseLinks(body.photoLinks, "Group photo"),
       remarks: clip(body.remarks, 4000) || undefined,
       ...(user.role === "cm" ? { cmId: user._id, cmName: user.name } : {}),

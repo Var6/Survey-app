@@ -10,6 +10,7 @@ import Pagination from "./Pagination";
 import PrintButton from "./PrintButton";
 import SupportForm, { emptySupport, type SupportFormValues } from "./SupportForm";
 import { Field, inputCls } from "./case-ui";
+import { EvidenceView, type UploadedFile } from "./EvidenceField";
 import { Icon } from "./icons";
 
 interface Rec {
@@ -24,6 +25,7 @@ interface Rec {
   supportTypes: string[];
   supportTypeLabels: string[];
   details: Record<string, string>;
+  photoFiles: UploadedFile[];
   photoLinks: string[];
   status: "complete" | "follow_up_required";
   remarks: string | null;
@@ -238,7 +240,7 @@ export default function SupportRecordsClient({ mode, canDelete = false }: { mode
         <Detail r={open} staff={staff} canDelete={canDelete} onClose={closeDetail}
           onChanged={(rec) => { setOpen(rec); load(); }}
           onEdit={() => {
-            setForm({ id: open.id, values: { supportDate: open.supportDate, settlementCode: open.settlementCode, referral: open.referral, beneficiaryName: open.beneficiaryName, phone: open.phone ?? "", supportTypes: open.supportTypes, details: open.details, photoLinks: open.photoLinks.join("\n"), status: open.status, remarks: open.remarks ?? "" } });
+            setForm({ id: open.id, values: { supportDate: open.supportDate, settlementCode: open.settlementCode, referral: open.referral, beneficiaryName: open.beneficiaryName, phone: open.phone ?? "", supportTypes: open.supportTypes, details: open.details, photoFiles: open.photoFiles ?? [], photoLinks: open.photoLinks.join("\n"), status: open.status, remarks: open.remarks ?? "" } });
             closeDetail();
           }}
           onDeleted={() => { closeDetail(); setFlash("Record deleted."); load(); }} />
@@ -303,9 +305,7 @@ function Detail({ r, staff, canDelete, onClose, onEdit, onChanged, onDeleted }: 
             <dt className="text-zinc-400">Filed by</dt><dd>{r.cmName ? `${r.cmName}${r.cmInferred ? " (CM of this community)" : ""}` : "—"}{r.source === "import" ? " · from Google Sheet" : ""}</dd>
           </dl>
           {r.remarks && <div><p className="text-xs font-medium text-zinc-400">Remarks</p><p className="whitespace-pre-wrap">{r.remarks}</p></div>}
-          <div><p className="text-xs font-medium text-zinc-400">Photo / proof</p>
-            {r.photoLinks.length ? <ul className="mt-1 space-y-1">{r.photoLinks.map((l, i) => <li key={l}><a href={l} target="_blank" rel="noopener noreferrer" className="font-medium text-teal-600 underline dark:text-teal-400">Open photo {r.photoLinks.length > 1 ? i + 1 : ""} ↗</a></li>)}</ul> : <p className="font-semibold text-amber-600">Not added</p>}
-          </div>
+          <EvidenceView label="Photo / proof" files={r.photoFiles ?? []} links={r.photoLinks} />
 
           {staff && r.referral !== "legal_aid" && r.linkStatus !== "linked" && (
             <section className="rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-900/50 dark:bg-sky-950/20">

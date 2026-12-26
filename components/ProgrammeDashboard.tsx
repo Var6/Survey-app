@@ -138,12 +138,22 @@ export default function ProgrammeDashboard({
   );
 }
 
+const MINE = "mine";
+
 function Dashboard({ basePath, allowedCodes, title }: { basePath?: string; allowedCodes?: string[]; title: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const asked = sp.get("settlement") || "";
-  const settlement = allowedCodes ? (allowedCodes.includes(asked) ? asked : allowedCodes[0] || "") : asked;
+  // A mobiliser with more than one community also gets "mine": all of them together (the default).
+  const several = !!allowedCodes && allowedCodes.length > 1;
+  const settlement = allowedCodes
+    ? allowedCodes.includes(asked) || (several && asked === MINE)
+      ? asked
+      : several
+        ? MINE
+        : allowedCodes[0] || ""
+    : asked;
   const { settlements: allSettlements } = useSettlements(true);
   const settlements = allowedCodes ? allSettlements.filter((s) => allowedCodes.includes(s.code)) : allSettlements;
 
@@ -186,7 +196,10 @@ function Dashboard({ basePath, allowedCodes, title }: { basePath?: string; allow
   const m = data?.code === settlement ? data.metrics : null;
   const error = err?.code === settlement ? err.message : null;
   const communityLabel =
-    m?.settlement?.label || settlements.find((s) => s.code === settlement)?.label || settlement;
+    m?.settlement?.label ||
+    (settlement === MINE
+      ? settlements.map((s) => s.label).join(" + ")
+      : settlements.find((s) => s.code === settlement)?.label || settlement);
 
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -208,7 +221,8 @@ function Dashboard({ basePath, allowedCodes, title }: { basePath?: string; allow
           onChange={(e) => chooseSettlement(e.target.value)}
         >
           {!allowedCodes && <option value="">All communities</option>}
-          {settlement && !settlements.some((s) => s.code === settlement) && (
+          {several && <option value={MINE}>All my communities</option>}
+          {settlement && settlement !== MINE && !settlements.some((s) => s.code === settlement) && (
             <option value={settlement}>{communityLabel}</option>
           )}
           {settlements.map((s) => (

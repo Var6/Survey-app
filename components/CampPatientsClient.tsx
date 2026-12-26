@@ -15,7 +15,9 @@ export interface PanelCamp {
   typeLabel: string;
   topic: string;
   totalParticipants: number | null;
+  attendanceFiles?: { key: string; url: string; name: string }[];
   attendanceLinks: string[];
+  photoFiles?: { key: string; url: string; name: string }[];
   photoLinks: string[];
   remarks: string | null;
   stakeholderTypeLabel: string | null;
@@ -171,9 +173,11 @@ export default function CampPatientsClient({ camp, staff, canManage, onClose, on
               {camp.participantNotes && <p className="whitespace-pre-wrap text-xs text-zinc-500">Doctors / members: {camp.participantNotes}</p>}
               {camp.remarks && <p className="whitespace-pre-wrap text-xs text-zinc-500">Remarks: {camp.remarks}</p>}
               <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                {(camp.attendanceFiles ?? []).map((f) => <a key={f.key} href={f.url} target="_blank" rel="noopener noreferrer" className="max-w-[14rem] truncate font-medium text-teal-600 underline dark:text-teal-400">Attendance: {f.name} ↗</a>)}
+                {(camp.photoFiles ?? []).map((f) => <a key={f.key} href={f.url} target="_blank" rel="noopener noreferrer" className="max-w-[14rem] truncate font-medium text-teal-600 underline dark:text-teal-400">Group photo: {f.name} ↗</a>)}
                 {camp.attendanceLinks.map((l, i) => <a key={l} href={l} target="_blank" rel="noopener noreferrer" className="font-medium text-teal-600 underline dark:text-teal-400">Attendance photo {camp.attendanceLinks.length > 1 ? i + 1 : ""} ↗</a>)}
                 {camp.photoLinks.map((l, i) => <a key={l} href={l} target="_blank" rel="noopener noreferrer" className="font-medium text-teal-600 underline dark:text-teal-400">Group photo {camp.photoLinks.length > 1 ? i + 1 : ""} ↗</a>)}
-                {!camp.attendanceLinks.length && !camp.photoLinks.length && <span className="font-semibold text-amber-600">No photo or attendance link</span>}
+                {!camp.attendanceLinks.length && !camp.photoLinks.length && !camp.attendanceFiles?.length && !camp.photoFiles?.length && <span className="font-semibold text-amber-600">No photo or attendance link</span>}
               </p>
             </section>
           )}

@@ -7,6 +7,7 @@ import { apiFetch, formatDate } from "@/lib/client";
 import { labelText, isFieldVisible, type Field, type Option } from "@/lib/questionnaire";
 import {
   MONTHLY_VARIANTS,
+  filesAnswer,
   variantForAuthorRole,
   type MonthlyVariantKey,
 } from "@/lib/monthly/variants";
@@ -23,6 +24,7 @@ import { Card, inputClass, labelClass, btnPrimary, btnGhost } from "@/components
 import WeeklyDashboard from "@/components/WeeklyDashboard";
 import SettlementControl from "@/components/SettlementControl";
 import CaseStatsTable from "@/components/CaseStatsTable";
+import { EvidenceField, EvidenceView } from "@/components/EvidenceField";
 
 type Values = Record<string, unknown>;
 type Cert = Record<string, boolean | string>;
@@ -117,6 +119,8 @@ export default function MonthlyReportForm({
   const [cert, setCert] = useState<Cert>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Uploads running in a photo question: saving waits for them. */
+  const [uploading, setUploading] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
@@ -299,6 +303,34 @@ export default function MonthlyReportForm({
     if (!isFieldVisible(field, values)) return null;
     const value = values[field.name];
     let control: React.ReactNode;
+    if (field.filesKey) {
+      // Photos: upload files and / or paste Drive link(s), as on the other report forms.
+      const files = filesAnswer(values, field);
+      const links = (value as string) || "";
+      if (editable) {
+        return (
+          <div key={field.name}>
+            <EvidenceField
+              label={labelText(field.label)}
+              files={files}
+              links={links}
+              onFiles={(f) => setValue(field.filesKey!, f)}
+              onLinks={(x) => setValue(field.name, x)}
+              onBusy={(b) => setUploading((n) => Math.max(0, n + (b ? 1 : -1)))}
+              hi={hi}
+            />
+            {field.note && <p className="mt-1 text-xs text-zinc-400">{field.note}</p>}
+          </div>
+        );
+      }
+      return (
+        <div key={field.name} className="space-y-2">
+          <label className={labelClass}>{labelText(field.label)}</label>
+          {files.length > 0 && <EvidenceView label={hi ? "अपलोड की गई फ़ाइलें · Uploaded files" : "Uploaded files"} files={files} links={[]} />}
+          {(links.trim() || files.length === 0) && <textarea className={inputClass} rows={Math.min(Math.max(links.split("\n").length, 1), 4)} readOnly value={links} />}
+        </div>
+      );
+    }
     if (field.type === "select") {
       control = (
         <select
@@ -665,8 +697,8 @@ export default function MonthlyReportForm({
       {office ? (
         <div className="flex gap-2 pt-2">
           {editable && (
-            <button className={btnPrimary} onClick={save} disabled={saving}>
-              {saving ? "Saving…" : "Save corrections"}
+            <button className={btnPrimary} onClick={save} disabled={saving || uploading > 0}>
+              {saving ? "Saving…" : uploading > 0 ? "Uploading…" : "Save corrections"}
             </button>
           )}
           {onCancel && (
@@ -677,10 +709,10 @@ export default function MonthlyReportForm({
         </div>
       ) : editable && (
         <div className="flex gap-2 pt-2">
-          <button className={btnGhost} onClick={save} disabled={saving}>
-            {saving ? (hi ? "सेव हो रहा है…" : "Saving…") : hi ? "ड्राफ्ट सेव करें" : "Save draft"}
+          <button className={btnGhost} onClick={save} disabled={saving || uploading > 0}>
+            {saving ? (hi ? "सेव हो रहा है…" : "Saving…") : uploading > 0 ? (hi ? "अपलोड हो रहा है…" : "Uploading…") : hi ? "ड्राफ्ट सेव करें" : "Save draft"}
           </button>
-          <button className={btnPrimary} onClick={submit} disabled={saving}>
+          <button className={btnPrimary} onClick={submit} disabled={saving || uploading > 0}>
             {variant.reviewerRole === "director"
               ? "Submit to Director"
               : hi

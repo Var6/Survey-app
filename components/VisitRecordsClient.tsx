@@ -7,6 +7,7 @@ import { useSettlements } from "@/lib/useSettlements";
 import { PageHeaderBroadcast } from "./PageHeader";
 import Pagination from "./Pagination";
 import { Field, inputCls } from "./case-ui";
+import { EvidenceField, EvidenceView, type UploadedFile } from "./EvidenceField";
 import { Icon } from "./icons";
 
 type VisitedType = "school" | "anganwadi" | "health";
@@ -26,6 +27,7 @@ interface Rec {
   visitedType: VisitedType;
   stakeholderNames: string | null;
   discussion: string;
+  photoFiles: UploadedFile[];
   photoLinks: string[];
   remarks: string | null;
   schoolName: string | null;
@@ -57,6 +59,7 @@ interface FormState {
   visitedType: VisitedType | "";
   stakeholderNames: string;
   discussion: string;
+  photoFiles: UploadedFile[];
   photoLinks: string;
   remarks: string;
   schoolName: string;
@@ -71,18 +74,21 @@ interface FormState {
   doctorPhone: string;
 }
 const EMPTY: FormState = {
-  visitDate: "", settlementCode: "", visitedType: "", stakeholderNames: "", discussion: "", photoLinks: "", remarks: "",
+  visitDate: "", settlementCode: "", visitedType: "", stakeholderNames: "", discussion: "", photoFiles: [], photoLinks: "", remarks: "",
   schoolName: "", principalName: "", principalPhone: "", ashaName: "", ashaPhone: "", anmName: "", anmPhone: "",
   facilityName: "", doctorName: "", doctorPhone: "",
 };
 const todayStr = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const fromRec = (r: Rec): FormState => ({
   visitDate: r.visitDate, settlementCode: r.settlementCode ?? "", visitedType: r.visitedType,
-  stakeholderNames: r.stakeholderNames ?? "", discussion: r.discussion, photoLinks: r.photoLinks.join("\n"), remarks: r.remarks ?? "",
+  stakeholderNames: r.stakeholderNames ?? "", discussion: r.discussion, photoFiles: r.photoFiles ?? [], photoLinks: r.photoLinks.join("\n"), remarks: r.remarks ?? "",
   schoolName: r.schoolName ?? "", principalName: r.principalName ?? "", principalPhone: r.principalPhone ?? "",
   ashaName: r.ashaName ?? "", ashaPhone: r.ashaPhone ?? "", anmName: r.anmName ?? "", anmPhone: r.anmPhone ?? "",
   facilityName: r.facilityName ?? "", doctorName: r.doctorName ?? "", doctorPhone: r.doctorPhone ?? "",
 });
+
+/** Uploaded photos + pasted links (records made before uploads existed have no files array). */
+const nPhotos = (r: Rec) => (r.photoFiles?.length ?? 0) + r.photoLinks.length;
 
 /** The people-and-places lines of a record, for the list and the detail panel. */
 function contactLines(r: Rec): [string, string][] {
@@ -274,7 +280,7 @@ export default function VisitRecordsClient({ mode, canDelete = false }: { mode: 
                 <p className="mt-1.5 line-clamp-2 whitespace-pre-line text-sm text-zinc-600 dark:text-zinc-300">{r.discussion}</p>
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                   {staff && <span>{r.cmName ?? (r.source === "import" ? "Imported from Google Form" : "—")}</span>}
-                  <span className={r.photoLinks.length ? "" : "font-semibold text-amber-600"}>{r.photoLinks.length ? `${r.photoLinks.length} photo link${r.photoLinks.length > 1 ? "s" : ""}` : "no photo"}</span>
+                  <span className={nPhotos(r) ? "" : "font-semibold text-amber-600"}>{nPhotos(r) ? `${nPhotos(r)} photo${nPhotos(r) > 1 ? "s" : ""}` : "no photo"}</span>
                 </p>
               </button>
             </li>
@@ -343,18 +349,7 @@ function Detail({ r, staff, canDelete, onClose, onEdit, onDeleted }: { r: Rec; s
           <Row label="People met" value={r.stakeholderNames} />
           <Row label="What was discussed" value={r.discussion} />
           <Row label="Remarks" value={r.remarks} />
-          <div>
-            <p className="text-xs font-medium text-zinc-400">Photos</p>
-            {r.photoLinks.length === 0 ? (
-              <p className="text-sm font-semibold text-amber-600">Not added</p>
-            ) : (
-              <ul className="mt-1 space-y-1">
-                {r.photoLinks.map((l, i) => (
-                  <li key={l}><a href={l} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-teal-600 underline dark:text-teal-400">Open photo {r.photoLinks.length > 1 ? i + 1 : ""} ↗</a></li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <EvidenceView label="Photos" files={r.photoFiles ?? []} links={r.photoLinks} />
           <p className="text-xs text-zinc-400">Filed {formatDate(r.submittedAt)} by {r.cmName ?? (r.source === "import" ? "Google Form (imported)" : "—")}</p>
           {staff && (
             <div className="flex flex-wrap gap-2">
@@ -379,11 +374,12 @@ function RecordForm({ id, initial, staff, settlements, onClose, onSaved }: {
 }) {
   const [v, setV] = useState<FormState>(initial);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = <K extends keyof FormState>(k: K, val: FormState[K]) => setV((p) => ({ ...p, [k]: val }));
   const hi = !staff;
   const L = (hiText: string, en: string, req = false) => `${hi ? `${hiText} · ` : ""}${en}${req ? " *" : ""}`;
-  const text = (k: keyof FormState, label: string, props: { required?: boolean; placeholder?: string; type?: string } = {}) => (
+  const text = (k: Exclude<keyof FormState, "photoFiles">, label: string, props: { required?: boolean; placeholder?: string; type?: string } = {}) => (
     <Field label={label}>
       <input className={inputCls} value={v[k]} onChange={(e) => set(k, e.target.value)} maxLength={200} {...props} />
     </Field>
@@ -468,16 +464,14 @@ function RecordForm({ id, initial, staff, settlements, onClose, onSaved }: {
           {v.visitedType && (
             <>
               <Field label={L("क्या चर्चा हुई", "What have you discussed in the conversation?", true)}><textarea className={inputCls} rows={6} value={v.discussion} onChange={(e) => set("discussion", e.target.value)} required maxLength={8000} /></Field>
-              <Field label={L("फ़ोटो का Drive लिंक", "Photo link(s)")}>
-                <textarea className={inputCls} rows={2} value={v.photoLinks} onChange={(e) => set("photoLinks", e.target.value)} placeholder="https://drive.google.com/…  (one per line)" />
-              </Field>
-              <p className="-mt-2 text-xs text-zinc-400">{hi ? "Drive में फ़ाइल खोलकर ‘Share → Anyone with the link’ करें, फिर लिंक यहाँ चिपकाएँ। · " : ""}Upload to Google Drive, share “Anyone with the link”, paste the link here. Only Google Drive / Photos links are accepted.</p>
+              <EvidenceField label={L("फ़ोटो", "Photo")} files={v.photoFiles} links={v.photoLinks} onFiles={(f) => set("photoFiles", f)} onLinks={(x) => set("photoLinks", x)} onBusy={setUploading} hi={hi} />
+              <p className="-mt-2 text-xs text-zinc-400">{hi ? "फ़ोटो या PDF चुनें, या Drive लिंक चिपकाएँ (‘Anyone with the link’)। · " : ""}Upload a photo or PDF (4 MB max for a PDF), or paste a Google Drive link shared with “Anyone with the link”.</p>
               <Field label={L("टिप्पणी", "Remarks")}><textarea className={inputCls} rows={3} value={v.remarks} onChange={(e) => set("remarks", e.target.value)} maxLength={4000} /></Field>
             </>
           )}
         </div>
         <div className="flex gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-          <button type="submit" disabled={busy || !v.visitedType} className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">{busy ? "Saving…" : id ? "Save changes" : hi ? "जमा करें · Submit" : "Add report"}</button>
+          <button type="submit" disabled={busy || uploading || !v.visitedType} className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">{busy ? "Saving…" : uploading ? "Uploading…" : id ? "Save changes" : hi ? "जमा करें · Submit" : "Add report"}</button>
           <button type="button" onClick={onClose} className="rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium dark:border-zinc-700">Cancel</button>
         </div>
       </form>

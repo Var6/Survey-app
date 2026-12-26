@@ -2,11 +2,11 @@ import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
 import { meetingRecordsCol } from "@/lib/models";
 import { buildRecordFilter, kindOf } from "@/lib/meeting-records";
+import { csvCell, evidenceCell } from "@/lib/report-files";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
 
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
 
 /** Excel (default) or CSV of the meeting reports matching the current filters. */
 export async function GET(req: Request) {
@@ -25,12 +25,12 @@ export async function GET(req: Request) {
     const when = (d: (typeof docs)[number]) =>
       new Date(d.submittedAt.getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
     const head = camp
-      ? ["Date of camp", "Community", "Type of camp", "Support given at the camp", "Supported by (type)", "Supporting organisation / person", "Total participants", "Participating doctors / members", "Attendance photo links", "Group photo links", "Remarks", "Filed by", "Filed on"]
-      : ["Meeting date", "Community", "Type of meeting", "Topic discussed", "Total participants", "Attendance sheet links", "Group photo links", "Remarks", "Filed by", "Filed on"];
+      ? ["Date of camp", "Community", "Type of camp", "Support given at the camp", "Supported by (type)", "Supporting organisation / person", "Total participants", "Participating doctors / members", "Attendance photo", "Group photo", "Remarks", "Filed by", "Filed on"]
+      : ["Meeting date", "Community", "Type of meeting", "Topic discussed", "Total participants", "Attendance sheet", "Group photo", "Remarks", "Filed by", "Filed on"];
     const rows = docs.map((d) =>
       camp
-        ? [d.meetingDate, d.communityName, d.typeLabel, d.topic, d.stakeholderTypeLabel || "", d.stakeholderName || "", d.totalParticipants == null ? "" : String(d.totalParticipants), d.participantNotes || "", (d.attendanceLinks || []).join("\n"), (d.photoLinks || []).join("\n"), d.remarks || "", filed(d), when(d)]
-        : [d.meetingDate, d.communityName, d.typeLabel, d.topic, d.totalParticipants == null ? "" : String(d.totalParticipants), (d.attendanceLinks || []).join("\n"), (d.photoLinks || []).join("\n"), d.remarks || "", filed(d), when(d)]
+        ? [d.meetingDate, d.communityName, d.typeLabel, d.topic, d.stakeholderTypeLabel || "", d.stakeholderName || "", d.totalParticipants == null ? "" : String(d.totalParticipants), d.participantNotes || "", evidenceCell(d.attendanceFiles, d.attendanceLinks), evidenceCell(d.photoFiles, d.photoLinks), d.remarks || "", filed(d), when(d)]
+        : [d.meetingDate, d.communityName, d.typeLabel, d.topic, d.totalParticipants == null ? "" : String(d.totalParticipants), evidenceCell(d.attendanceFiles, d.attendanceLinks), evidenceCell(d.photoFiles, d.photoLinks), d.remarks || "", filed(d), when(d)]
     );
     const stamp = p.get("from") || p.get("to") ? `${p.get("from") || "start"}_to_${p.get("to") || "today"}` : new Date().toISOString().slice(0, 10);
     const common = { "Cache-Control": "no-store", "X-Total-Rows": String(rows.length) };

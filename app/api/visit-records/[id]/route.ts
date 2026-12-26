@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { clip, oidOr400 } from "@/lib/schedule";
 import { istToday } from "@/lib/time";
 import { parseLinks } from "@/lib/meeting-records";
+import { parseFiles } from "@/lib/report-files";
 import {
   ALL_CONTACT_FIELDS,
   CONTACT_FIELDS,
@@ -67,6 +68,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (body.discussion !== undefined) {
       set.discussion = cleanDiscussion(body.discussion);
       changed.push("discussion");
+    }
+    if (body.photoFiles !== undefined) {
+      set.photoFiles = parseFiles(body.photoFiles, "Photo");
+      changed.push("photo files");
     }
     if (body.photoLinks !== undefined) {
       set.photoLinks = parseLinks(body.photoLinks, "Photo");

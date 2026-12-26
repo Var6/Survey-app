@@ -1,21 +1,7 @@
 import { ObjectId, type Filter } from "mongodb";
-import { HttpError } from "./api";
 import type { ChildrenActivityDoc, UserDoc } from "./models";
 import { clip } from "./schedule";
 import { escapeRe } from "./report-files";
-
-export function parseChildAge(v: unknown): number {
-  if (v === null || v === undefined || String(v).trim() === "") throw new HttpError(400, "Enter the child's age");
-  const n = Number(String(v).trim());
-  if (!Number.isInteger(n) || n < 0 || n > 25) throw new HttpError(400, "The child's age must be a whole number of years");
-  return n;
-}
-
-export function cleanParentName(v: unknown): string {
-  const t = clip(v, 200);
-  if (t.length < 2) throw new HttpError(400, "Write the parent's name");
-  return t;
-}
 
 /** Phone numbers are free text: keep what was typed, trimmed. */
 export const cleanPhone = (v: unknown) => clip(v, 30);

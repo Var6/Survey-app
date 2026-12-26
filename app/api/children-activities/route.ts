@@ -11,9 +11,7 @@ import { checkReportDate, parseFiles, resolveMobiliser } from "@/lib/report-file
 import {
   MISSING_EVIDENCE,
   buildActivityFilter,
-  cleanParentName,
   cleanPhone,
-  parseChildAge,
 } from "@/lib/children-activities";
 
 export const runtime = "nodejs";
@@ -70,9 +68,6 @@ export async function POST(req: Request) {
       activityDate,
       settlementCode,
       communityName: settlement.label,
-      childName: clip(body.childName, 200) || undefined,
-      childAge: parseChildAge(body.childAge),
-      parentName: cleanParentName(body.parentName),
       phone: cleanPhone(body.phone) || undefined,
       photoFiles: parseFiles(body.photoFiles, "Group photo"),
       photoLinks: parseLinks(body.photoLinks, "Group photo"),
