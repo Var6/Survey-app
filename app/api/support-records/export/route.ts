@@ -1,11 +1,44 @@
-import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
-import { supportRecordsCol } from "@/lib/models";
+import { supportRecordsCol, type SupportRecordDoc } from "@/lib/models";
 import { buildSupportFilter } from "@/lib/support/query";
-import { csvCell, evidenceCell } from "@/lib/report-files";
+import { REFERRALS, detailFields } from "@/lib/support/schema";
+import { dayCell, exportResponse, fileUrls, istDateTime, linkLines, type ExportCell } from "@/lib/export";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
+
+const VERIFICATION: Record<SupportRecordDoc["verification"], string> = {
+  not_needed: "Not needed",
+  pending: "Awaiting verification",
+  verified: "Verified",
+  rejected: "Sent back",
+};
+const LINK: Record<SupportRecordDoc["linkStatus"], string> = {
+  linked: "Linked",
+  suggested: "Needs confirming",
+  unlinked: "Not linked",
+};
+
+/**
+ * One column per referral-page question across every referral (Document
+ * Support, Health, Legal Aid …), labelled as the form asks it. A question
+ * several referrals share (e.g. "Age") is one column. Answers stored under a
+ * key no form asks any more are appended, so nothing on a record is dropped.
+ */
+function detailColumns(docs: SupportRecordDoc[]): { key: string; header: string; yesno: boolean }[] {
+  const out = new Map<string, { key: string; header: string; yesno: boolean }>();
+  for (const r of REFERRALS) {
+    for (const f of detailFields(r.key)) {
+      if (!out.has(f.key)) out.set(f.key, { key: f.key, header: f.label, yesno: f.type === "yesno" });
+    }
+  }
+  for (const d of docs) {
+    for (const k of Object.keys(d.details || {})) {
+      if (!out.has(k)) out.set(k, { key: k, header: k.replace(/_/g, " "), yesno: false });
+    }
+  }
+  return [...out.values()];
+}
 
 /** Excel (default) or CSV of the support records matching the current filters. */
 export async function GET(req: Request) {
@@ -18,45 +51,70 @@ export async function GET(req: Request) {
     if (total > MAX_ROWS) return json({ error: "Too many records for one file — narrow the dates." }, 413);
     const docs = await col.find(filter).sort({ supportDate: -1, _id: -1 }).toArray();
 
-    const head = ["Date", "Community", "Referral", "Beneficiary", "Phone", "Type of support", "Status", "Verification", "Case", "Household", "Photos", "Remarks", "Details", "Community Mobiliser", "Source"];
-    const rows = docs.map((d) => [
-      d.supportDate, d.communityName, d.referralLabel, d.beneficiaryName, d.phone || "", d.supportTypeLabels.join(", "),
+    const details = detailColumns(docs);
+    const detailCell = (d: SupportRecordDoc, c: (typeof details)[number]): string => {
+      const v = d.details?.[c.key];
+      if (v === undefined || v === null || v === "") return "";
+      if (c.yesno) return v === "yes" ? "Yes" : v === "no" ? "No" : String(v);
+      return String(v);
+    };
+    const head = [
+      "Date", "Community", "Referral", "Beneficiary", "Phone", "Type of support",
+      ...details.map((c) => c.header),
+      "Status", "Verification", "Linked to a case", "Case", "Household", "Possible cases (to confirm)",
+      "Uploaded photos", "Photo links", "Remarks", "Community Mobiliser", "Source", "Filed on (IST)",
+    ];
+    const rows: ExportCell[][] = docs.map((d) => [
+      dayCell(d.supportDate), d.communityName, d.referralLabel, d.beneficiaryName, d.phone || "", (d.supportTypeLabels || []).join("\n"),
+      ...details.map((c) => detailCell(d, c)),
       d.status === "complete" ? "Complete" : "Follow-up required",
-      d.verification === "not_needed" ? "" : d.verification,
-      d.caseCode || "", d.householdId || "", evidenceCell(d.photoFiles, d.photoLinks), d.remarks || "",
-      Object.entries(d.details || {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join("; "),
+      VERIFICATION[d.verification] ?? d.verification,
+      LINK[d.linkStatus] ?? d.linkStatus,
+      d.caseCode || "", d.householdId || "",
+      d.linkStatus === "suggested" ? (d.suggestions || []).map((s) => `${s.caseCode} · ${s.householdId} · ${s.name}`).join("\n") : "",
+      fileUrls(d.photoFiles), linkLines(d.photoLinks), d.remarks || "",
       d.cmName ? `${d.cmName}${d.cmInferred ? " (from community)" : ""}` : "",
       d.source === "import" ? "Google Sheet" : "App",
+      istDateTime(d.submittedAt),
     ]);
-    const stamp = p.get("from") || p.get("to") ? `${p.get("from") || "start"}_to_${p.get("to") || "today"}` : new Date().toISOString().slice(0, 10);
-    const common = { "Cache-Control": "no-store", "X-Total-Rows": String(rows.length) };
-
-    if (p.get("format") === "csv") {
-      const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
-      return new Response(csv, { headers: { ...common, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="support-records-${stamp}.csv"` } });
-    }
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("Support records");
-    ws.columns = head.map((h, i) => ({ header: h, key: String(i), width: [12, 24, 16, 22, 13, 30, 18, 13, 11, 14, 40, 30, 36, 24, 12][i] }));
-    ws.getRow(1).font = { bold: true };
-    rows.forEach((r) => (ws.addRow(r).alignment = { vertical: "top", wrapText: true }));
 
     // A second sheet with the numbers a report needs: community × status.
-    const by = new Map<string, { total: number; complete: number; followUp: number; verified: number }>();
+    const by = new Map<string, { total: number; complete: number; followUp: number; verified: number; linked: number }>();
     for (const d of docs) {
-      const a = by.get(d.communityName) || { total: 0, complete: 0, followUp: 0, verified: 0 };
+      const a = by.get(d.communityName) || { total: 0, complete: 0, followUp: 0, verified: 0, linked: 0 };
       a.total++;
       if (d.status === "complete") a.complete++; else a.followUp++;
       if (d.verification === "verified") a.verified++;
+      if (d.linkStatus === "linked") a.linked++;
       by.set(d.communityName, a);
     }
-    const sm = wb.addWorksheet("By community");
-    sm.columns = ["Community", "Records", "Complete", "Follow-up required", "Verified"].map((h, i) => ({ header: h, key: String(i), width: [28, 12, 12, 20, 12][i] }));
-    sm.getRow(1).font = { bold: true };
-    [...by.entries()].sort((a, b) => b[1].total - a[1].total).forEach(([k, v]) => sm.addRow([k, v.total, v.complete, v.followUp, v.verified]));
+    const byReferral = new Map<string, number>();
+    for (const d of docs) byReferral.set(d.referralLabel, (byReferral.get(d.referralLabel) ?? 0) + 1);
 
-    const buf = await wb.xlsx.writeBuffer();
-    return new Response(new Uint8Array(buf as ArrayBuffer), { headers: { ...common, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="support-records-${stamp}.xlsx"` } });
+    const stamp = p.get("from") || p.get("to") ? `${p.get("from") || "start"}_to_${p.get("to") || "today"}` : new Date().toISOString().slice(0, 10);
+    return exportResponse(
+      [
+        {
+          sheet: "Support records",
+          head,
+          rows,
+          widths: [12, 24, 16, 22, 13, 30, ...details.map(() => 20), 18, 18, 16, 11, 14, 30, 44, 44, 30, 24, 12, 17],
+        },
+        {
+          sheet: "By community",
+          head: ["Community", "Records", "Complete", "Follow-up required", "Verified", "Linked to a case"],
+          rows: [...by.entries()].sort((a, b) => b[1].total - a[1].total).map(([k, v]) => [k, v.total, v.complete, v.followUp, v.verified, v.linked]),
+          widths: [28, 12, 12, 20, 12, 16],
+        },
+        {
+          sheet: "By referral",
+          head: ["Referral", "Records"],
+          rows: [...byReferral.entries()].sort((a, b) => b[1] - a[1]),
+          widths: [24, 12],
+        },
+      ],
+      { format: p.get("format"), filename: `support-records-${stamp}` }
+    );
   } catch (e) {
     return handleError(e);
   }

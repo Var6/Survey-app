@@ -1,14 +1,10 @@
-import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
 import { campPatientsCol, meetingRecordsCol } from "@/lib/models";
 import { SEX_LABEL, buildPatientFilter } from "@/lib/camp-patients";
+import { dayCell, exportResponse, istDateTime, type ExportCell } from "@/lib/export";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
-
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
-/** Excel treats a leading = + - @ as a formula too: neutralise it in the .xlsx the same way. */
-const safe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
 /** Excel (default) or CSV of the patients matching the current filters (e.g. ?campId=…). */
 export async function GET(req: Request) {
@@ -26,29 +22,22 @@ export async function GET(req: Request) {
     );
     const yn = (b: boolean | undefined) => (b === undefined ? "" : b ? "Yes" : "No");
     const head = [
-      "Camp date", "Community", "SI", "Name", "Phone", "Age", "Sex", "High risk", "Issue", "X-Ray screening (TB)", "BP",
-      "Completed", "Follow-up required", "Case closed", "Note", "Source sheet",
+      "Camp date", "Type of camp", "Community", "Community as typed", "SI", "Name", "Phone", "Age", "Sex", "High risk", "Issue", "X-Ray screening (TB)", "BP",
+      "Completed", "Follow-up required", "Case closed", "Note", "Source sheet", "Added on (IST)",
     ];
-    const rows = docs.map((d) => [
-      (d.campRecordId && camps.get(String(d.campRecordId))?.meetingDate) || "Not linked to a camp",
-      d.communityName, String(d.serial), d.name, d.phone || "", d.age === undefined ? "" : String(d.age), d.sex ? SEX_LABEL[d.sex] : "",
-      yn(d.highRisk), d.issue || "", d.xrayScreening || "", d.bp || "", yn(d.completed), yn(d.followUpRequired), yn(d.caseClosed), d.note || "", d.sourceSheet,
-    ]);
-    const stamp = p.get("campId") ? `camp-${String(rows[0]?.[0] || "patients").replace(/[^0-9A-Za-z-]+/g, "-")}` : new Date().toISOString().slice(0, 10);
-    const common = { "Cache-Control": "no-store", "X-Total-Rows": String(rows.length) };
-
-    if (p.get("format") === "csv") {
-      const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
-      return new Response(csv, { headers: { ...common, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="camp-patients-${stamp}.csv"` } });
-    }
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("Camp patients");
-    const widths = [16, 24, 6, 28, 16, 6, 8, 10, 26, 14, 10, 11, 14, 11, 24, 26];
-    ws.columns = head.map((h, i) => ({ header: h, key: String(i), width: widths[i] }));
-    ws.getRow(1).font = { bold: true };
-    rows.forEach((r) => (ws.addRow(r.map(safe)).alignment = { vertical: "top", wrapText: true }));
-    const buf = await wb.xlsx.writeBuffer();
-    return new Response(new Uint8Array(buf as ArrayBuffer), { headers: { ...common, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="camp-patients-${stamp}.xlsx"` } });
+    const rows: ExportCell[][] = docs.map((d) => {
+      const c = d.campRecordId ? camps.get(String(d.campRecordId)) : undefined;
+      return [
+        c?.meetingDate ? dayCell(c.meetingDate) : "Not linked to a camp", c?.typeLabel || "",
+        d.communityName, d.communityAsTyped || "", d.serial, d.name, d.phone || "", d.age ?? "", d.sex ? SEX_LABEL[d.sex] : "",
+        yn(d.highRisk), d.issue || "", d.xrayScreening || "", d.bp || "", yn(d.completed), yn(d.followUpRequired), yn(d.caseClosed), d.note || "",
+        d.source === "app" ? "Added in the app" : d.sourceSheet, istDateTime(d.createdAt),
+      ];
+    });
+    const first = docs[0]?.campRecordId ? camps.get(String(docs[0].campRecordId))?.meetingDate : undefined;
+    const stamp = p.get("campId") ? `camp-${String(first || "patients").replace(/[^0-9A-Za-z-]+/g, "-")}` : new Date().toISOString().slice(0, 10);
+    const widths = [14, 16, 24, 22, 6, 28, 16, 6, 8, 10, 26, 14, 10, 11, 14, 11, 24, 26, 17];
+    return exportResponse([{ sheet: "Camp patients", head, rows, widths }], { format: p.get("format"), filename: `camp-patients-${stamp}` });
   } catch (e) {
     return handleError(e);
   }

@@ -106,9 +106,19 @@ function MyMonthlyReportsList({ basePath, variantKey }: Props) {
         </div>
       )}
 
-      <Link href={`${basePath}/new`} className={`${btnPrimary} inline-block`}>
-        {hi ? "+ नई मासिक रिपोर्ट" : "+ New monthly report"}
-      </Link>
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`${basePath}/new`} className={`${btnPrimary} inline-block`}>
+          {hi ? "+ नई मासिक रिपोर्ट" : "+ New monthly report"}
+        </Link>
+        {/* Office roles (MIS, Programme Manager) can download their own reports; the export route is office-only.
+            A file download, not a page: a plain link, not <Link>. */}
+        {variantKey !== "cm" && rows.length > 0 && (
+          // eslint-disable-next-line @next/next/no-html-link-for-pages
+          <a href="/api/monthly/export?mine=1" className={btnGhost}>
+            ⬇ Download my reports (Excel)
+          </a>
+        )}
+      </div>
 
       {err && <p className="text-sm text-red-600">{err}</p>}
 

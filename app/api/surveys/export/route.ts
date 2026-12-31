@@ -6,9 +6,8 @@ import {
   describeSurveyFilter,
   EXPORT_MAX_ROWS,
 } from "@/lib/surveys";
-import { buildSurveyWorkbook } from "@/lib/export";
+import { buildSurveyWorkbook, buildSurveyCsv } from "@/lib/export";
 import { settlementLabels } from "@/lib/settlements";
-import { surveyLinesToCsv, toSurveyLine } from "@/lib/survey-table";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -54,9 +53,8 @@ export async function GET(req: Request) {
     };
 
     if (format === "csv") {
-      const csv = surveyLinesToCsv(
-        rows.map(({ survey, mobiliserName }) => toSurveyLine(survey, mobiliserName, labels))
-      );
+      // Every questionnaire answer, one row per household (the Excel adds the member sheets).
+      const csv = buildSurveyCsv(rows, labels);
       return new Response(csv, {
         status: 200,
         headers: {

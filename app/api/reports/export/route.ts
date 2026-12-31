@@ -1,10 +1,12 @@
 import { ObjectId } from "mongodb";
-import { handleError, requireRoles } from "@/lib/api";
+import { json, handleError, requireRoles } from "@/lib/api";
 import { reportsCol, usersCol } from "@/lib/models";
 import { buildDailyReportsWorkbook } from "@/lib/export";
 import { buildDailyFilter } from "@/lib/reports/query";
+import { settlementLabels } from "@/lib/settlements";
 
 export const runtime = "nodejs";
+const MAX_ROWS = 20000;
 
 export async function GET(req: Request) {
   try {
@@ -18,17 +20,21 @@ export async function GET(req: Request) {
     const filter = buildDailyFilter(user, params);
 
     const reports = await reportsCol();
-    const docs = await reports.find(filter).sort({ periodDate: -1 }).limit(5000).toArray();
+    // Every matching report, or a clear message — never a silently cut file.
+    const total = await reports.countDocuments(filter);
+    if (total > MAX_ROWS) return json({ error: `${total} reports match — too many for one file. Narrow the dates.` }, 413);
+    const docs = await reports.find(filter).sort({ periodDate: -1, _id: -1 }).toArray();
 
     const ids = [...new Set(docs.map((d) => String(d.mobiliserId)))];
     const users = await usersCol();
     const uDocs = ids.length
-      ? await users.find({ _id: { $in: ids.map((i) => new ObjectId(i)) } }).toArray()
+      ? await users.find({ _id: { $in: ids.map((i) => new ObjectId(i)) } }, { projection: { name: 1 } }).toArray()
       : [];
     const nameById = new Map(uDocs.map((u) => [String(u._id), u.name]));
 
     const buf = await buildDailyReportsWorkbook(
-      docs.map((report) => ({ report, authorName: nameById.get(String(report.mobiliserId)) }))
+      docs.map((report) => ({ report, authorName: nameById.get(String(report.mobiliserId)) })),
+      await settlementLabels()
     );
     const date = new Date().toISOString().slice(0, 10);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(params.get("from") || "") ? `-from-${params.get("from")}` : "";
@@ -39,6 +45,7 @@ export async function GET(req: Request) {
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename="janman-daily-${role}${from}-${date}.xlsx"`,
         "Cache-Control": "no-store",
+        "X-Total-Rows": String(docs.length),
       },
     });
   } catch (e) {

@@ -227,10 +227,18 @@ export default function WeeklyReportForm() {
             {formatDate(report.weekStart)} – {formatDate(report.weekEnd)}
           </p>
         </div>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[report.status]}`}
-        >
-          {report.status}
+        <span className="flex items-center gap-2">
+          {/* Every weekly report of this Programme Manager (the export route limits a PM to their own).
+              A file download, not a page: a plain link, not <Link>. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/api/weekly/export" className="rounded-lg border border-zinc-300 px-2.5 py-1 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">
+            ⬇ My weekly reports (Excel)
+          </a>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_CLS[report.status]}`}
+          >
+            {report.status}
+          </span>
         </span>
       </div>
 

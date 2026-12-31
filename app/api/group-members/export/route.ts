@@ -1,12 +1,10 @@
-import ExcelJS from "exceljs";
 import { json, handleError, requireRoles } from "@/lib/api";
 import { groupMembersCol } from "@/lib/models";
 import { buildGroupFilter, groupLabel, mobilizersByCommunity } from "@/lib/group-members";
+import { exportResponse, istDateTime } from "@/lib/export";
 
 export const runtime = "nodejs";
 const MAX_ROWS = 20000;
-
-const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
 
 /** Excel (default) or CSV of the group members matching the current filters. */
 export async function GET(req: Request) {
@@ -20,27 +18,30 @@ export async function GET(req: Request) {
     const docs = await col.find(filter).sort({ communityName: 1, group: 1, serial: 1, name: 1, _id: 1 }).toArray();
     const mob = await mobilizersByCommunity();
 
-    const head = ["Group", "Community", "Tola as typed", "Name", "Mobile number", "Age", "Parent's name", "Mobilizer", "Remarks"];
+    const head = ["Group", "Community", "Tola as typed", "SI (row on sheet)", "Name", "Mobile number", "Age", "Parent's name", "Mobilizer", "Remarks", "Source", "Added on (IST)"];
     const rows = docs.map((d) => [
-      groupLabel(d.group), d.communityName, d.tolaAsTyped || "", d.name, d.phone || "", d.age == null ? "" : String(d.age),
+      groupLabel(d.group), d.communityName, d.tolaAsTyped || "", d.serial ?? "", d.name, d.phone || "", d.age ?? "",
       d.parentName || "", (mob[d.settlementCode] ?? []).map((m) => m.name).join(", ") || "Not assigned", d.remarks || "",
+      d.source === "import" ? "Group Data workbook" : "App", istDateTime(d.createdAt),
     ]);
-    const stamp = new Date().toISOString().slice(0, 10);
-    const common = { "Cache-Control": "no-store", "X-Total-Rows": String(rows.length) };
-
-    if (p.get("format") === "csv") {
-      const csv = "﻿" + [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
-      return new Response(csv, { headers: { ...common, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="group-details-${stamp}.csv"` } });
+    const byGroup = new Map<string, number>();
+    for (const d of docs) {
+      const k = `${d.communityName}\u0000${groupLabel(d.group)}`;
+      byGroup.set(k, (byGroup.get(k) ?? 0) + 1);
     }
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("Group details");
-    const widths = [18, 26, 22, 26, 18, 8, 24, 24, 30];
-    ws.columns = head.map((h, i) => ({ header: h, key: String(i), width: widths[i] }));
-    ws.getRow(1).font = { bold: true };
-    // Phones stay text so leading zeros and "+91" survive; a leading "=" etc. is stored as text by ExcelJS strings.
-    rows.forEach((r) => ws.addRow(r.map((c) => (/^[=+\-@]/.test(c) ? `'${c}` : c))));
-    const buf = await wb.xlsx.writeBuffer();
-    return new Response(new Uint8Array(buf as ArrayBuffer), { headers: { ...common, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="group-details-${stamp}.xlsx"` } });
+    // Phones are written as text, so leading zeros and "+91" survive.
+    return exportResponse(
+      [
+        { sheet: "Group details", head, rows, widths: [18, 26, 22, 8, 26, 18, 8, 24, 24, 30, 18, 17] },
+        {
+          sheet: "Members by group",
+          head: ["Community", "Group", "Members"],
+          rows: [...byGroup.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [...k.split("\u0000"), n]),
+          widths: [28, 18, 10],
+        },
+      ],
+      { format: p.get("format"), filename: `group-details-${new Date().toISOString().slice(0, 10)}` }
+    );
   } catch (e) {
     return handleError(e);
   }
