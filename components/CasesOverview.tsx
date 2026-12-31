@@ -75,13 +75,30 @@ export default function CasesOverview({ basePath }: { basePath: string }) {
             Service cases auto-created from survey triggers across the seven thematic areas.
           </p>
         </div>
-        <button
-          onClick={backfill}
-          disabled={busy}
-          className="rounded-lg bg-teal-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-60"
-        >
-          {busy ? "Generating…" : "Generate from surveys"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Every case in every module, open and closed — one sheet per module. */}
+          <a
+            href={exportHref("status=all")}
+            title="Download every case (open and closed) in all seven modules"
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            ⬇ All cases (Excel)
+          </a>
+          <a
+            href={exportHref("status=all", "csv")}
+            title="Download every case (open and closed) in all seven modules"
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          >
+            ⬇ CSV
+          </a>
+          <button
+            onClick={backfill}
+            disabled={busy}
+            className="rounded-lg bg-teal-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            {busy ? "Generating…" : "Generate from surveys"}
+          </button>
+        </div>
       </div>
 
       {msg && (
@@ -123,12 +140,15 @@ export default function CasesOverview({ basePath }: { basePath: string }) {
             {data.segments
               .filter((s) => s.key !== "maternal_unspecified" || s.open > 0)
               .map((s) => (
-                <StatTile
-                  key={s.key}
-                  label={s.label}
-                  value={s.open}
-                  href={`${basePath}/cases/${s.module}?segment=${s.key}`}
-                />
+                <div key={s.key} className="space-y-1">
+                  <StatTile
+                    label={s.label}
+                    value={s.open}
+                    href={`${basePath}/cases/${s.module}?segment=${s.key}`}
+                  />
+                  {/* Same filter as the tile: this segment's open cases. */}
+                  <ExportLinks query={`module=${s.module}&segment=${s.key}&status=open`} what={`open ${s.label.toLowerCase()}`} label="Open" />
+                </div>
               ))}
           </div>
 
@@ -136,50 +156,73 @@ export default function CasesOverview({ basePath }: { basePath: string }) {
             {data.summary.map((m) => {
               const IconCmp = Icon[m.icon as IconName] || Icon.grid;
               return (
-                <Link
-                  key={m.module}
-                  href={`${basePath}/cases/${m.module}`}
-                  className="group rounded-2xl border border-zinc-200 bg-white p-4 transition hover:border-teal-400 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-teal-600"
-                >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-900 ${m.color}`}
-                    >
-                      <IconCmp />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-                        {m.title}
-                      </p>
-                      <p className="text-xs text-zinc-400">{m.total} total</p>
+                <div key={m.module} className="space-y-1">
+                  <Link
+                    href={`${basePath}/cases/${m.module}`}
+                    className="group block rounded-2xl border border-zinc-200 bg-white p-4 transition hover:border-teal-400 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-teal-600"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-900 ${m.color}`}
+                      >
+                        <IconCmp />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                          {m.title}
+                        </p>
+                        <p className="text-xs text-zinc-400">{m.total} total</p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="mt-3 flex items-end justify-between">
-                    <div>
-                      <p className="text-3xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
-                        {m.open}
-                      </p>
-                      <p className="text-[11px] text-zinc-400">open cases</p>
+                    <div className="mt-3 flex items-end justify-between">
+                      <div>
+                        <p className="text-3xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
+                          {m.open}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">open cases</p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        {m.urgent > 0 && (
+                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                            {m.urgent} high priority
+                          </span>
+                        )}
+                        {m.overdue > 0 && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
+                            {m.overdue} overdue
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1">
-                      {m.urgent > 0 && (
-                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:bg-red-950/50 dark:text-red-400">
-                          {m.urgent} high priority
-                        </span>
-                      )}
-                      {m.overdue > 0 && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-                          {m.overdue} overdue
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </Link>
+                  </Link>
+                  {/* The whole module, open and closed — one sheet per group inside. */}
+                  <ExportLinks query={`module=${m.module}&status=all`} what={`all ${m.short} cases (open and closed)`} label="All cases" />
+                </div>
               );
             })}
           </div>
         </>
       )}
     </div>
+  );
+}
+
+const exportHref = (query: string, format?: "csv") =>
+  `/api/cases/export?${query}${format ? `&format=${format}` : ""}`;
+
+/** Small Excel / CSV download links under a tile or module card. */
+function ExportLinks({ query, what, label }: { query: string; what: string; label: string }) {
+  const cls = "font-medium text-teal-600 hover:underline dark:text-teal-400";
+  return (
+    <p className="px-1 text-[11px] text-zinc-400">
+      ⬇ {label}:{" "}
+      <a href={exportHref(query)} title={`Download ${what} as Excel`} className={cls}>
+        Excel
+      </a>
+      {" · "}
+      <a href={exportHref(query, "csv")} title={`Download ${what} as CSV`} className={cls}>
+        CSV
+      </a>
+    </p>
   );
 }

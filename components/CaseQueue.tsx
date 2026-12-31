@@ -127,6 +127,12 @@ export default function CaseQueue({
     if (!n.has("status")) n.set("status", "open");
     return n;
   }, [sp, module]);
+  // The export takes the list API's query (same filter builder), minus paging.
+  const exportQuery = useMemo(() => {
+    const n = new URLSearchParams(apiQuery);
+    ["page", "pageSize", "format"].forEach((k) => n.delete(k));
+    return n.toString();
+  }, [apiQuery]);
   const filterKey = useMemo(
     () =>
       FILTER_KEYS.map((k) => `${k}=${apiQuery.get(k) ?? ""}`).join("&") + `|${module}`,
@@ -203,7 +209,7 @@ export default function CaseQueue({
         >
           ← All case modules
         </Link>
-        <div className="mt-1 flex items-center gap-2.5">
+        <div className="mt-1 flex flex-wrap items-center gap-2.5">
           {def && (
             <span className={def.color}>
               {(() => {
@@ -213,6 +219,28 @@ export default function CaseQueue({
             </span>
           )}
           <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">{title}</h1>
+          {/* Every matching case (all pages), with the filters on screen. */}
+          <div className="ml-auto flex items-center gap-2">
+            {list && (
+              <span className="text-xs text-zinc-400">
+                {list.total.toLocaleString("en-IN")} case{list.total === 1 ? "" : "s"}
+              </span>
+            )}
+            <a
+              href={`/api/cases/export?${exportQuery}`}
+              title="Download every case matching these filters (all pages)"
+              className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            >
+              ⬇ Excel
+            </a>
+            <a
+              href={`/api/cases/export?${exportQuery}&format=csv`}
+              title="Download every case matching these filters (all pages)"
+              className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+            >
+              ⬇ CSV
+            </a>
+          </div>
         </div>
       </div>
 

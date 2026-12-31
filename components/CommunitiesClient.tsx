@@ -23,6 +23,9 @@ interface Mobiliser {
   active: boolean;
 }
 
+/** Every community with its counts and assigned mobilisers (a file download, not a page). */
+const EXPORT_URL = "/api/settlements/export";
+
 export default function CommunitiesClient() {
   const [rows, setRows] = useState<Settlement[]>([]);
   const [cms, setCms] = useState<Mobiliser[]>([]);
@@ -181,9 +184,15 @@ export default function CommunitiesClient() {
 
       {/* Communities */}
       <div>
-        <h2 className="mb-2 text-sm font-bold text-zinc-900 dark:text-zinc-50">
-          Communities ({activeRows.length} active)
-        </h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
+            Communities ({activeRows.length} active)
+          </h2>
+          <span className="flex items-center gap-2">
+            <a href={EXPORT_URL} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ Export Excel</a>
+            <a href={`${EXPORT_URL}?format=csv`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ CSV</a>
+          </span>
+        </div>
         {rows.length === 0 ? (
           <Empty>No communities yet.</Empty>
         ) : (

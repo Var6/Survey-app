@@ -175,6 +175,13 @@ export default function DeletedSurveysClient({ canPurge = false }: { canPurge?: 
     });
 
   const hasFilters = !!(settlement || q);
+  // The export takes the tab and filters on screen (every page, not just this one).
+  const exportQuery = () => {
+    const p = new URLSearchParams({ status: tab });
+    if (settlement) p.set("settlement", settlement);
+    if (q) p.set("q", q);
+    return p.toString();
+  };
   const clear = () => { setSettlement(""); setQText(""); setQ(""); };
 
   const markBusy = (id: string, on: boolean) =>
@@ -298,6 +305,10 @@ export default function DeletedSurveysClient({ canPurge = false }: { canPurge?: 
       <div className="flex flex-wrap items-center gap-2">
         {tabBtn("deleted", `In the bin${data ? ` · ${data.inBin.toLocaleString("en-IN")}` : ""}`)}
         {tabBtn("restored", "Restored")}
+        <span className="ml-auto flex items-center gap-2">
+          <a href={`/api/deleted-surveys/export?${exportQuery()}`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ Export Excel</a>
+          <a href={`/api/deleted-surveys/export?${exportQuery()}&format=csv`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ CSV</a>
+        </span>
       </div>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">

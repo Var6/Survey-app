@@ -101,13 +101,20 @@ export default function CampsClient({ canManage }: { canManage: boolean }) {
     loadTypes();
   }, [loadTypes]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const q = new URLSearchParams({ page: String(page), pageSize: "25" });
+  // The tab's filter — shared by the list and the export, so the file is the set on screen.
+  const filterQuery = useCallback(() => {
+    const q = new URLSearchParams();
     if (tab === "cancelled") q.set("status", "cancelled");
     else q.set("when", tab);
-    if (tab !== "cancelled") q.set("status", tab === "upcoming" ? "scheduled" : "");
-    if (!q.get("status")) q.delete("status");
+    if (tab === "upcoming") q.set("status", "scheduled");
+    return q.toString();
+  }, [tab]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const q = new URLSearchParams(filterQuery());
+    q.set("page", String(page));
+    q.set("pageSize", "25");
     try {
       setData(await apiFetch<ListResp>(`/api/camps?${q}`));
       setErr(null);
@@ -116,7 +123,7 @@ export default function CampsClient({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [tab, page]);
+  }, [filterQuery, page]);
   useEffect(() => {
     load();
   }, [load]);
@@ -163,12 +170,16 @@ export default function CampsClient({ canManage }: { canManage: boolean }) {
           ))}
         </div>
         {canManage && (
-          <button
-            onClick={() => setForm({ mode: "create", values: { ...EMPTY, typeKey: types[0]?.key ?? "" } })}
-            className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            + New camp
-          </button>
+          <span className="flex flex-wrap items-center gap-2">
+            <a href={`/api/camps/export?${filterQuery()}`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ Export Excel</a>
+            <a href={`/api/camps/export?${filterQuery()}&format=csv`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ CSV</a>
+            <button
+              onClick={() => setForm({ mode: "create", values: { ...EMPTY, typeKey: types[0]?.key ?? "" } })}
+              className="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+            >
+              + New camp
+            </button>
+          </span>
         )}
       </div>
 

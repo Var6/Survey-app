@@ -76,22 +76,32 @@ export default function MeetingsClient({ canCreate }: { canCreate: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [types, setTypes] = useState<{ key: string; label: string }[]>([]);
   const [me, setMe] = useState<string>("");
+  const [myRole, setMyRole] = useState<string>("");
   const [openM, setOpenM] = useState<Meeting | null>(null);
   const [form, setForm] = useState<{ mode: "create" | "edit"; id?: string; values: FormState } | null>(null);
 
   useEffect(() => {
     apiFetch<{ items: { key: string; label: string }[] }>("/api/lookups?list=meeting_type").then((r) => setTypes(r.items)).catch(() => {});
-    apiFetch<{ user: { id: string } }>("/api/auth/me").then((r) => setMe(r.user.id)).catch(() => {});
+    apiFetch<{ user: { id: string; role: string } }>("/api/auth/me").then((r) => { setMe(r.user.id); setMyRole(r.user.role); }).catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const q = new URLSearchParams({ page: String(page), pageSize: "25" });
+  // The tab's filter — shared by the list and the export, so the file is the set on screen.
+  const filterQuery = useCallback(() => {
+    const q = new URLSearchParams();
     if (tab === "cancelled") q.set("status", "cancelled");
     else {
       q.set("when", tab);
       if (tab === "upcoming") q.set("status", "scheduled");
     }
+    return q.toString();
+  }, [tab]);
+  const canExport = ["director", "mis", "programme_manager"].includes(myRole);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const q = new URLSearchParams(filterQuery());
+    q.set("page", String(page));
+    q.set("pageSize", "25");
     try {
       setData(await apiFetch<ListResp>(`/api/meetings?${q}`));
       setErr(null);
@@ -100,7 +110,7 @@ export default function MeetingsClient({ canCreate }: { canCreate: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, [tab, page]);
+  }, [filterQuery, page]);
   useEffect(() => {
     load();
   }, [load]);
@@ -132,6 +142,12 @@ export default function MeetingsClient({ canCreate }: { canCreate: boolean }) {
             </button>
           ))}
         </div>
+        {canExport && (
+          <span className="flex items-center gap-2">
+            <a href={`/api/meetings/export?${filterQuery()}`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ Export Excel</a>
+            <a href={`/api/meetings/export?${filterQuery()}&format=csv`} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900">⬇ CSV</a>
+          </span>
+        )}
         {canCreate && (
           <button
             onClick={() => setForm({ mode: "create", values: { ...EMPTY, typeKey: types[0]?.key ?? "" } })}

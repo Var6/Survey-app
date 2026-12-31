@@ -9,6 +9,7 @@ import { syncCampToCalendar } from "@/lib/gcal";
 import { cmNameMap, checkWhen, clip, resolveCmIds, whenText } from "@/lib/schedule";
 import { istToday } from "@/lib/time";
 import { getSettlement } from "@/lib/settlements";
+import { buildCampFilter, scheduleSort } from "@/lib/schedule-filters";
 
 export const runtime = "nodejs";
 
@@ -17,21 +18,7 @@ export async function GET(req: Request) {
   try {
     const user = await requireRoles("director", "mis", "programme_manager", "cm");
     const p = new URL(req.url).searchParams;
-    const and: Record<string, unknown>[] = [];
-    if (user.role === "cm") and.push({ assignedCmIds: user._id });
-    const status = p.get("status");
-    if (status && ["scheduled", "cancelled", "completed"].includes(status)) and.push({ status });
-    // "upcoming" = today onwards; "past" = before today.
-    const when = p.get("when");
-    if (when === "upcoming") and.push({ date: { $gte: istToday() } });
-    if (when === "past") and.push({ date: { $lt: istToday() } });
-    const from = p.get("from");
-    const to = p.get("to");
-    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) and.push({ date: { $gte: from } });
-    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) and.push({ date: { $lte: to } });
-    const type = p.get("type");
-    if (type) and.push({ typeKey: type });
-    const filter = and.length ? { $and: and } : {};
+    const filter = buildCampFilter(user, p);
 
     const page = Math.max(Number(p.get("page")) || 1, 1);
     const pageSize = Math.min(Math.max(Number(p.get("pageSize")) || 25, 1), 100);
@@ -39,7 +26,7 @@ export async function GET(req: Request) {
     const [docs, total] = await Promise.all([
       col
         .find(filter)
-        .sort({ date: when === "past" ? -1 : 1, startTime: 1, _id: 1 })
+        .sort(scheduleSort(p))
         .skip((page - 1) * pageSize)
         .limit(pageSize)
         .toArray(),

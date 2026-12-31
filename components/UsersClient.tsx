@@ -176,6 +176,8 @@ export default function UsersClient({
           <option value="accountant">Accountants</option>
           <option value="cm">Mobilisers</option>
         </select>
+        <a href={`/api/users/export${filter ? `?role=${filter}` : ""}`} className={`${btnGhost} whitespace-nowrap`}>⬇ Export Excel</a>
+        <a href={`/api/users/export?${filter ? `role=${filter}&` : ""}format=csv`} className={`${btnGhost} whitespace-nowrap`}>⬇ CSV</a>
       </div>
 
       {created && (
